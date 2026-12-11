@@ -19,6 +19,7 @@ CANONICAL_NUMERIC_COLS = [
     "pin_reduction",
     "slice_reduction",
     "packing_efficiency",
+    "pack_ratio",
     "lut_usage",
 ]
 

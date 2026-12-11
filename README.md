@@ -49,6 +49,7 @@ The application follows a structured decision pipeline:
 1. **Data ingestion and normalization**
    - Supports CSV, JSON, and RTL-derived inputs
    - Converts all inputs into a unified candidate schema
+   - `pack_ratio` (a run setting, 0 = no packing) and `packing_efficiency` (an outcome: successful packs / attempted packs) are separate columns
 
 2. **Constraint filtering**
    - Applies hard engineering constraints (e.g., latency, accuracy)

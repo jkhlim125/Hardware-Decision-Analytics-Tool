@@ -22,7 +22,8 @@ CANONICAL_COLUMNS = [
     "slices",
     "pin_reduction",
     "slice_reduction",
-    "packing_efficiency",
+    "packing_efficiency",  # outcome: successful packs / attempted packs (0..1)
+    "pack_ratio",  # setting: requested packing ratio for the run (0 = no packing)
     "lut_usage",
     "notes",
     # Extra but useful for provenance/debug.
@@ -69,6 +70,7 @@ def _ensure_canonical_columns(df: pd.DataFrame) -> pd.DataFrame:
         "pin_reduction",
         "slice_reduction",
         "packing_efficiency",
+        "pack_ratio",
         "lut_usage",
         "run_count",
     ]
@@ -177,6 +179,7 @@ def parse_rtl_latency_csv(path_or_bytes: Union[str, Path, bytes]) -> Tuple[pd.Da
             "pin_reduction": np.nan,
             "slice_reduction": np.nan,
             "packing_efficiency": np.nan,
+            "pack_ratio": np.nan,
             "lut_usage": np.nan,
             "notes": "Derived from event-based RTL testbench latency log (LUT path, averaged across runs).",
             "source": "rtl_simulation",
@@ -195,6 +198,7 @@ def parse_rtl_latency_csv(path_or_bytes: Union[str, Path, bytes]) -> Tuple[pd.Da
             "pin_reduction": np.nan,
             "slice_reduction": np.nan,
             "packing_efficiency": np.nan,
+            "pack_ratio": np.nan,
             "lut_usage": np.nan,
             "notes": "Derived from event-based RTL testbench latency log (MAC path, averaged across runs).",
             "source": "rtl_simulation",
@@ -244,7 +248,8 @@ def parse_generic_tradeoff_csv(path_or_bytes: Union[str, Path, bytes]) -> Tuple[
     col_slices = pick("slices", "slice", "slice_count")
     col_pin_red = pick("pin_reduction", "pin_reduction_rate", "pin_reduction_rate_percent")
     col_slice_red = pick("slice_reduction", "slice_reduction_percent")
-    col_pack = pick("packing_efficiency", "pack_efficiency", "packing", "pack_ratio")
+    col_pack = pick("packing_efficiency", "pack_efficiency", "packing")
+    col_pack_ratio = pick("pack_ratio")
     col_lut = pick("lut_usage", "lut_utilization", "lut")
     col_notes = pick("notes", "note", "comment")
 
@@ -260,6 +265,7 @@ def parse_generic_tradeoff_csv(path_or_bytes: Union[str, Path, bytes]) -> Tuple[
     out["pin_reduction"] = df[col_pin_red] if col_pin_red else np.nan
     out["slice_reduction"] = df[col_slice_red] if col_slice_red else np.nan
     out["packing_efficiency"] = df[col_pack] if col_pack else np.nan
+    out["pack_ratio"] = df[col_pack_ratio] if col_pack_ratio else np.nan
     out["lut_usage"] = df[col_lut] if col_lut else np.nan
     out["notes"] = df[col_notes].astype(str) if col_notes else ""
     out["source"] = "generic_csv"
@@ -360,12 +366,12 @@ def parse_json_experiment_log(path_or_bytes: Union[str, Path, bytes]) -> Tuple[p
                 "pin_reduction": safe_float(summ.get("pin_reduction_rate_percent")),
                 "slice_reduction": safe_float(summ.get("slice_reduction_percent")),
                 "packing_efficiency": packing_eff,
+                "pack_ratio": pack_ratio,
                 "lut_usage": np.nan,
                 "notes": f"pack_ratio={pack_ratio}, global_sparsity={global_sparsity}, source_log={source_log}",
                 "source": "experiment_log",
                 "run_count": 1,
                 "is_baseline": bool(is_baseline),
-                "pack_ratio": pack_ratio,
                 "global_sparsity": global_sparsity,
                 "source_file": source_label,
             }
