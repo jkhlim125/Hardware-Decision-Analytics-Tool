@@ -29,7 +29,7 @@ from recommendation import (
 
 
 APP_TITLE = "Hardware Decision Analytics Tool"
-SAMPLE_DIR = Path("sample_data")
+SAMPLE_DIR = Path(__file__).resolve().parent / "sample_data"
 DEFAULT_MIN_ACCURACY = 90.0
 DEFAULT_MAX_LATENCY = 1500.0
 
