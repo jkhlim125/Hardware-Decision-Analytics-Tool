@@ -133,6 +133,29 @@ def apply_constraints(
     return feasible, rejected
 
 
+def rank_candidates(df: pd.DataFrame, keys: Sequence[Tuple[str, bool]]) -> pd.DataFrame:
+    """
+    Deterministic ranking: best first, independent of input row order.
+
+    `keys` is a list of (column, ascending). Columns that do not exist are skipped.
+    Rows with NaN in the first (primary) key are dropped; NaN in later keys sorts
+    last. Remaining ties are broken by the smallest `config_id` (string order).
+    """
+    present = [(c, asc) for c, asc in keys if c in df.columns]
+    if not present or df.empty:
+        return df.iloc[0:0] if present == [] else df
+    ranked = df.dropna(subset=[present[0][0]])
+    cols = [c for c, _ in present]
+    asc = [a for _, a in present]
+    if "config_id" in ranked.columns and "config_id" not in cols:
+        ranked = ranked.assign(_cid=ranked["config_id"].astype(str))
+        cols.append("_cid")
+        asc.append(True)
+        ranked = ranked.sort_values(cols, ascending=asc, kind="mergesort", na_position="last")
+        return ranked.drop(columns="_cid")
+    return ranked.sort_values(cols, ascending=asc, kind="mergesort", na_position="last")
+
+
 def summarize_rejections(rejected_df: pd.DataFrame, top_k: int = 8) -> pd.DataFrame:
     """
     Return a dataframe with columns: reason, count
@@ -416,7 +439,9 @@ def sweep_single_weight(
         if scored.empty:
             rows.append({"sweep": v, "top_config_id": None, "top_score": np.nan, "selection_changed": False})
             continue
-        best = scored.sort_values("weighted_score", ascending=False).iloc[0]
+        best = rank_candidates(
+            scored, [("weighted_score", False), ("accuracy", False), ("latency_cycles", True)]
+        ).iloc[0]
         top_config_id = best.get("config_id")
         rows.append(
             {

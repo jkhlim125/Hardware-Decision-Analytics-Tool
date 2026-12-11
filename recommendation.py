@@ -5,7 +5,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
-from analysis_engine import compute_efficiency_proxy, compute_weighted_scores, ensure_numeric_columns
+from analysis_engine import compute_efficiency_proxy, compute_weighted_scores, ensure_numeric_columns, rank_candidates
 
 
 def _as_row_dict(row: pd.Series) -> dict:
@@ -65,13 +65,23 @@ def _format_delta(
     return f"{sign}{value:.{digits}f}{unit}"
 
 
+# Tie-breaking order per primary metric (see module docstring in tests/test_ties.py).
+# After these, the smallest config_id wins, so results never depend on row order.
+_TIE_KEYS = {
+    "accuracy": [("accuracy", False), ("latency_cycles", True), ("slices", True)],
+    "latency_cycles": [("latency_cycles", True), ("accuracy", False), ("slices", True)],
+    "_eff_proxy": [("_eff_proxy", False), ("accuracy", False), ("latency_cycles", True)],
+    "weighted_score": [("weighted_score", False), ("accuracy", False), ("latency_cycles", True)],
+}
+
+
 def _next_best_gap(
     d: pd.DataFrame,
     metric: str,
     ascending: bool,
     selected_idx: object,
 ) -> tuple[Optional[pd.Series], float]:
-    ranked = d.dropna(subset=[metric]).sort_values(metric, ascending=ascending)
+    ranked = rank_candidates(d, [(metric, ascending)])
     ranked = ranked[ranked.index != selected_idx]
     if ranked.empty:
         return None, np.nan
@@ -82,7 +92,7 @@ def _next_best_gap(
 def _best_by_metric(d: pd.DataFrame, metric: str, ascending: bool) -> Optional[pd.Series]:
     if metric not in d.columns:
         return None
-    ranked = d.dropna(subset=[metric]).sort_values(metric, ascending=ascending)
+    ranked = rank_candidates(d, _TIE_KEYS.get(metric, [(metric, ascending)]))
     return ranked.iloc[0] if not ranked.empty else None
 
 
@@ -90,7 +100,7 @@ def _best_efficiency_row(d: pd.DataFrame) -> Optional[pd.Series]:
     eff = compute_efficiency_proxy(d)
     temp = d.copy()
     temp["_eff_proxy"] = eff
-    ranked = temp.dropna(subset=["_eff_proxy"]).sort_values(["_eff_proxy"], ascending=[False])
+    ranked = rank_candidates(temp, _TIE_KEYS["_eff_proxy"])
     return ranked.iloc[0] if not ranked.empty else None
 
 
@@ -182,7 +192,7 @@ def recommend_best_accuracy(df_feasible: pd.DataFrame) -> dict[str, Any]:
     if "accuracy" not in d.columns or d["accuracy"].dropna().empty:
         return _empty("Feasible candidates exist but none has an available `accuracy`.")
 
-    best = d.dropna(subset=["accuracy"]).sort_values(["accuracy"], ascending=[False]).iloc[0]
+    best = rank_candidates(d, _TIE_KEYS["accuracy"]).iloc[0]
     return _ok(_as_row_dict(best), _explain_accuracy_choice(d, best))
 
 
@@ -197,12 +207,7 @@ def recommend_best_efficiency(df_feasible: pd.DataFrame) -> dict[str, Any]:
 
     d = d.copy()
     d["_eff_proxy"] = eff
-    sort_cols = ["_eff_proxy"]
-    ascending = [False]
-    if "accuracy" in d.columns:
-        sort_cols.append("accuracy")
-        ascending.append(False)
-    best = d.dropna(subset=["_eff_proxy"]).sort_values(sort_cols, ascending=ascending).iloc[0]
+    best = rank_candidates(d, _TIE_KEYS["_eff_proxy"]).iloc[0]
     return _ok(_as_row_dict(best.drop(labels=["_eff_proxy"])), _explain_efficiency_choice(d, best))
 
 
@@ -213,16 +218,7 @@ def recommend_best_latency(df_feasible: pd.DataFrame) -> dict[str, Any]:
     if "latency_cycles" not in d.columns or d["latency_cycles"].dropna().empty:
         return _empty("Feasible candidates exist but none has an available `latency_cycles`.")
 
-    sort_cols = ["latency_cycles"]
-    ascending = [True]
-    if "accuracy" in d.columns:
-        sort_cols.append("accuracy")
-        ascending.append(False)
-    if "slices" in d.columns:
-        sort_cols.append("slices")
-        ascending.append(True)
-
-    best = d.dropna(subset=["latency_cycles"]).sort_values(sort_cols, ascending=ascending).iloc[0]
+    best = rank_candidates(d, _TIE_KEYS["latency_cycles"]).iloc[0]
     return _ok(_as_row_dict(best), _explain_latency_choice(d, best))
 
 
@@ -240,7 +236,7 @@ def recommend_best_balanced(
     if "weighted_score" not in scored.columns or scored["weighted_score"].dropna().empty:
         return _empty("Feasible candidates exist but none can be scored with the currently available metrics.")
 
-    best = scored.dropna(subset=["weighted_score"]).sort_values(["weighted_score"], ascending=[False]).iloc[0]
+    best = rank_candidates(scored, _TIE_KEYS["weighted_score"]).iloc[0]
     return _ok(_as_row_dict(best), _explain_balanced_choice(scored, best, meta))
 
 
