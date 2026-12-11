@@ -558,6 +558,15 @@ st.subheader("E. Recommended Configuration")
 if feasible_df.empty:
     st.info("Recommendation skipped because the current constraints leave no feasible candidates.")
 else:
+    st.caption("These weights drive the Balanced recommendation and the sensitivity analysis below.")
+    weight_cols = st.columns(3)
+    with weight_cols[0]:
+        weight_accuracy = st.slider("Accuracy weight", min_value=0.0, max_value=5.0, value=1.0, step=0.1)
+    with weight_cols[1]:
+        weight_latency = st.slider("Latency weight", min_value=0.0, max_value=5.0, value=1.0, step=0.1)
+    with weight_cols[2]:
+        weight_efficiency = st.slider("Efficiency weight", min_value=0.0, max_value=5.0, value=1.0, step=0.1)
+
     recommendation_mode = st.selectbox(
         "Recommendation mode",
         ["Best Accuracy", "Best Latency", "Best Efficiency", "Balanced"],
@@ -570,7 +579,7 @@ else:
     elif recommendation_mode == "Best Efficiency":
         recommendation_result = recommend_best_efficiency(feasible_df)
     else:
-        recommendation_result = recommend_best_balanced(feasible_df, 1.0, 1.0, 1.0)
+        recommendation_result = recommend_best_balanced(feasible_df, weight_accuracy, weight_latency, weight_efficiency)
 
     recommendation, reason = _result_parts(recommendation_result)
     _render_recommendation(recommendation, "")
@@ -587,14 +596,6 @@ st.subheader("F. Sensitivity")
 if feasible_df.empty:
     st.info("Sensitivity analysis skipped because the feasible set is empty.")
 else:
-    weight_cols = st.columns(3)
-    with weight_cols[0]:
-        weight_accuracy = st.slider("Accuracy weight", min_value=0.0, max_value=5.0, value=1.0, step=0.1)
-    with weight_cols[1]:
-        weight_latency = st.slider("Latency weight", min_value=0.0, max_value=5.0, value=1.0, step=0.1)
-    with weight_cols[2]:
-        weight_efficiency = st.slider("Efficiency weight", min_value=0.0, max_value=5.0, value=1.0, step=0.1)
-
     try:
         scored_df, score_meta = compute_weighted_scores(
             feasible_df,
