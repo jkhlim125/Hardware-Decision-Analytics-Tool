@@ -36,6 +36,28 @@ class Constraints:
     treat_nan_as_violation: bool = True
 
 
+# Generic defaults used for uploads and unknown files.
+DEFAULT_MIN_ACCURACY = 90.0
+DEFAULT_MAX_LATENCY_CYCLES = 1500.0
+
+# The bundled samples do not all carry the same metrics: the experiment log has no
+# latency, the RTL log has no accuracy. With "missing metric = infeasible" the generic
+# defaults would reject every candidate in those two, so each sample gets constraints
+# on metrics it actually has. Sample values themselves are not modified.
+SAMPLE_DEFAULT_CONSTRAINTS: Dict[str, Constraints] = {
+    "sample_tradeoff.csv": Constraints(min_accuracy=90.0, max_latency_cycles=1500.0),
+    "sample_experiments.json": Constraints(min_accuracy=90.0),
+    "sample_rtl_results.csv": Constraints(max_latency_cycles=1500.0),
+}
+
+
+def default_constraints_for_sample(name: Optional[str]) -> Constraints:
+    """Default constraints for a bundled sample file name, generic defaults otherwise."""
+    if name in SAMPLE_DEFAULT_CONSTRAINTS:
+        return SAMPLE_DEFAULT_CONSTRAINTS[name]
+    return Constraints(min_accuracy=DEFAULT_MIN_ACCURACY, max_latency_cycles=DEFAULT_MAX_LATENCY_CYCLES)
+
+
 def ensure_numeric_columns(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     for c in CANONICAL_NUMERIC_COLS:

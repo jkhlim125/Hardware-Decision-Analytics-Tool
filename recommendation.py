@@ -16,8 +16,24 @@ def _as_row_dict(row: pd.Series) -> dict:
     return d
 
 
-def _empty(msg: str) -> dict[str, Any]:
-    return {"row": None, "explanation": msg}
+STATUS_OK = "ok"
+STATUS_NO_FEASIBLE = "no_feasible_candidate"
+STATUS_METRIC_UNAVAILABLE = "metric_unavailable"
+
+NO_FEASIBLE_MESSAGE = "No feasible candidate: the feasible set is empty. Relax the constraints or check the input data."
+
+
+def _empty(msg: str, status: str = STATUS_METRIC_UNAVAILABLE) -> dict[str, Any]:
+    """Result without a recommendation. `status` tells the caller why."""
+    return {"row": None, "explanation": msg, "status": status}
+
+
+def _no_feasible() -> dict[str, Any]:
+    return _empty(NO_FEASIBLE_MESSAGE, STATUS_NO_FEASIBLE)
+
+
+def _ok(row: dict, explanation: str) -> dict[str, Any]:
+    return {"row": row, "explanation": explanation, "status": STATUS_OK}
 
 
 def _metric_value(row: pd.Series | dict | None, metric: str) -> float:
@@ -161,21 +177,23 @@ def _explain_balanced_choice(
 
 def recommend_best_accuracy(df_feasible: pd.DataFrame) -> dict[str, Any]:
     d = ensure_numeric_columns(df_feasible).copy()
-    if d.empty or "accuracy" not in d.columns or d["accuracy"].dropna().empty:
-        return _empty("No feasible candidate with available `accuracy`.")
+    if d.empty:
+        return _no_feasible()
+    if "accuracy" not in d.columns or d["accuracy"].dropna().empty:
+        return _empty("Feasible candidates exist but none has an available `accuracy`.")
 
     best = d.dropna(subset=["accuracy"]).sort_values(["accuracy"], ascending=[False]).iloc[0]
-    return {"row": _as_row_dict(best), "explanation": _explain_accuracy_choice(d, best)}
+    return _ok(_as_row_dict(best), _explain_accuracy_choice(d, best))
 
 
 def recommend_best_efficiency(df_feasible: pd.DataFrame) -> dict[str, Any]:
     d = ensure_numeric_columns(df_feasible).copy()
     if d.empty:
-        return _empty("No feasible candidates.")
+        return _no_feasible()
 
     eff = compute_efficiency_proxy(d)
     if eff.dropna().empty:
-        return _empty("No feasible candidate with available `pin_reduction + slice_reduction`.")
+        return _empty("Feasible candidates exist but none has `pin_reduction` or `slice_reduction`.")
 
     d = d.copy()
     d["_eff_proxy"] = eff
@@ -185,16 +203,15 @@ def recommend_best_efficiency(df_feasible: pd.DataFrame) -> dict[str, Any]:
         sort_cols.append("accuracy")
         ascending.append(False)
     best = d.dropna(subset=["_eff_proxy"]).sort_values(sort_cols, ascending=ascending).iloc[0]
-    return {
-        "row": _as_row_dict(best.drop(labels=["_eff_proxy"])),
-        "explanation": _explain_efficiency_choice(d, best),
-    }
+    return _ok(_as_row_dict(best.drop(labels=["_eff_proxy"])), _explain_efficiency_choice(d, best))
 
 
 def recommend_best_latency(df_feasible: pd.DataFrame) -> dict[str, Any]:
     d = ensure_numeric_columns(df_feasible).copy()
-    if d.empty or "latency_cycles" not in d.columns or d["latency_cycles"].dropna().empty:
-        return _empty("No feasible candidate with available `latency_cycles`.")
+    if d.empty:
+        return _no_feasible()
+    if "latency_cycles" not in d.columns or d["latency_cycles"].dropna().empty:
+        return _empty("Feasible candidates exist but none has an available `latency_cycles`.")
 
     sort_cols = ["latency_cycles"]
     ascending = [True]
@@ -206,7 +223,7 @@ def recommend_best_latency(df_feasible: pd.DataFrame) -> dict[str, Any]:
         ascending.append(True)
 
     best = d.dropna(subset=["latency_cycles"]).sort_values(sort_cols, ascending=ascending).iloc[0]
-    return {"row": _as_row_dict(best), "explanation": _explain_latency_choice(d, best)}
+    return _ok(_as_row_dict(best), _explain_latency_choice(d, best))
 
 
 def recommend_best_balanced(
@@ -217,14 +234,14 @@ def recommend_best_balanced(
 ) -> dict[str, Any]:
     d = ensure_numeric_columns(df_feasible).copy()
     if d.empty:
-        return _empty("No feasible candidates.")
+        return _no_feasible()
 
     scored, meta = compute_weighted_scores(d, w_accuracy, w_latency, w_efficiency, score_column="weighted_score")
     if "weighted_score" not in scored.columns or scored["weighted_score"].dropna().empty:
-        return _empty("No feasible candidate can be scored with the currently available metrics.")
+        return _empty("Feasible candidates exist but none can be scored with the currently available metrics.")
 
     best = scored.dropna(subset=["weighted_score"]).sort_values(["weighted_score"], ascending=[False]).iloc[0]
-    return {"row": _as_row_dict(best), "explanation": _explain_balanced_choice(scored, best, meta)}
+    return _ok(_as_row_dict(best), _explain_balanced_choice(scored, best, meta))
 
 
 def get_reference_candidates(df_feasible: pd.DataFrame) -> dict[str, Optional[dict]]:

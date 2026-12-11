@@ -10,11 +10,14 @@ import streamlit as st
 
 from analysis_engine import (
     Constraints,
+    DEFAULT_MAX_LATENCY_CYCLES,
+    DEFAULT_MIN_ACCURACY,
     apply_constraints,
     compute_dominance_strength,
     compute_efficiency_proxy,
     compute_pareto_frontier,
     compute_weighted_scores,
+    default_constraints_for_sample,
     summarize_rejections,
     sweep_single_weight,
 )
@@ -30,8 +33,6 @@ from recommendation import (
 
 APP_TITLE = "Hardware Decision Analytics Tool"
 SAMPLE_DIR = Path(__file__).resolve().parent / "sample_data"
-DEFAULT_MIN_ACCURACY = 90.0
-DEFAULT_MAX_LATENCY = 1500.0
 
 
 def _metric_str(v: object, unit: str = "", digits: int = 2) -> str:
@@ -326,58 +327,68 @@ if df.empty:
     st.warning("No candidate rows were loaded. Downstream sections will remain empty until valid input is provided.")
 
 st.subheader("B. Constraints")
+# Defaults depend on the selected sample (see analysis_engine.SAMPLE_DEFAULT_CONSTRAINTS).
+# Widget keys include the dataset name so switching samples resets the inputs.
+_defaults = default_constraints_for_sample(sample_choice if mode == "Use sample dataset" else None)
+_k = str(sample_choice) if mode == "Use sample dataset" else "upload"
 constraint_cols = st.columns(3)
 with constraint_cols[0]:
-    use_min_acc = st.checkbox("Minimum accuracy", value=True)
+    use_min_acc = st.checkbox("Minimum accuracy", value=_defaults.min_accuracy is not None, key=f"use_min_acc_{_k}")
     min_acc = st.number_input(
         "min_accuracy",
         min_value=0.0,
         max_value=100.0,
-        value=DEFAULT_MIN_ACCURACY,
+        value=float(_defaults.min_accuracy if _defaults.min_accuracy is not None else DEFAULT_MIN_ACCURACY),
         step=0.1,
         disabled=not use_min_acc,
+        key=f"min_acc_{_k}",
     )
-    use_min_pin_red = st.checkbox("Minimum pin_reduction", value=False)
+    use_min_pin_red = st.checkbox("Minimum pin_reduction", value=False, key=f"use_min_pin_red_{_k}")
     min_pin_red = st.number_input(
         "min_pin_reduction (%)",
         value=0.0,
         step=0.5,
         disabled=not use_min_pin_red,
+        key=f"min_pin_red_{_k}",
     )
 
 with constraint_cols[1]:
-    use_max_lat = st.checkbox("Maximum latency_cycles", value=True)
+    use_max_lat = st.checkbox("Maximum latency_cycles", value=_defaults.max_latency_cycles is not None, key=f"use_max_lat_{_k}")
     max_lat = st.number_input(
         "max_latency_cycles",
         min_value=0.0,
-        value=DEFAULT_MAX_LATENCY,
+        value=float(_defaults.max_latency_cycles if _defaults.max_latency_cycles is not None else DEFAULT_MAX_LATENCY_CYCLES),
         step=10.0,
         disabled=not use_max_lat,
+        key=f"max_lat_{_k}",
     )
-    use_min_slice_red = st.checkbox("Minimum slice_reduction", value=False)
+    use_min_slice_red = st.checkbox("Minimum slice_reduction", value=False, key=f"use_min_slice_red_{_k}")
     min_slice_red = st.number_input(
         "min_slice_reduction (%)",
         value=0.0,
         step=0.5,
         disabled=not use_min_slice_red,
+        key=f"min_slice_red_{_k}",
     )
 
 with constraint_cols[2]:
-    use_max_pins = st.checkbox("Maximum pins", value=False)
+    use_max_pins = st.checkbox("Maximum pins", value=False, key=f"use_max_pins_{_k}")
     max_pins = st.number_input(
         "max_pins",
         min_value=0.0,
         value=320.0,
         step=1.0,
         disabled=not use_max_pins,
+        key=f"max_pins_{_k}",
     )
-    use_max_slices = st.checkbox("Maximum slices", value=False)
+    use_max_slices = st.checkbox("Maximum slices", value=False, key=f"use_max_slices_{_k}")
     max_slices = st.number_input(
         "max_slices",
         min_value=0.0,
         value=1800.0,
         step=10.0,
         disabled=not use_max_slices,
+        key=f"max_slices_{_k}",
     )
 
 missing_policy = st.selectbox(
@@ -430,7 +441,13 @@ feasible_preview_cols = _existing_columns(
 )
 
 if feasible_df.empty:
-    st.warning("No candidates satisfy the active constraints. Pareto analysis and recommendations are skipped until a feasible set exists.")
+    st.warning(
+        "No feasible candidate: no candidate satisfies the active constraints. "
+        "Pareto analysis and recommendations are skipped until a feasible set exists. "
+        "Relax a constraint, or switch the missing metric policy if a metric is absent from this dataset."
+    )
+    if not rejection_summary.empty:
+        st.caption("Most common rejection reasons: " + "; ".join(f"{r} (x{int(c)})" for r, c in zip(rejection_summary["reason"][:3], rejection_summary["count"][:3])))
 else:
     st.dataframe(feasible_df[feasible_preview_cols], use_container_width=True, hide_index=True)
 
@@ -582,6 +599,8 @@ else:
         recommendation_result = recommend_best_balanced(feasible_df, weight_accuracy, weight_latency, weight_efficiency)
 
     recommendation, reason = _result_parts(recommendation_result)
+    if recommendation is None:
+        st.warning(reason)
     _render_recommendation(recommendation, "")
 
     if show_insight:
