@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Filter 15,625 neural-network cells by accuracy and hardware budgets on six devices and see which designs stay on the Pareto front.">
+<title>Hardware Decision Analytics Tool: design-space dashboard</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="dashboard.css">
+<style>
+  .page{width:min(100% - 64px,1320px);margin:auto;padding:40px 0 56px}
+  .page header{max-width:880px;margin-bottom:28px}
+  .page .context{color:var(--muted);font-size:.95rem;margin-bottom:10px}
+  .page h1{font-size:clamp(2rem,4vw,3rem);letter-spacing:-.04em}
+  .page .lede{font-size:1.1rem;line-height:1.55;margin-top:14px;max-width:72ch}
+  .page .fig{margin:8px 0 48px}
+  .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px 40px;border-top:1px solid var(--line);padding-top:24px}
+  .notes h2{font-size:1rem;font-weight:600;margin-bottom:6px}
+  .notes p{font-size:.92rem;line-height:1.55;color:var(--muted)}
+  .page footer{margin-top:40px;font-size:.9rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px 24px}
+  @media(max-width:620px){.page{width:min(100% - 28px,1320px);padding-top:24px}}
+</style>
+<script src="data/hwnas-cifar10.js" defer></script>
+<script src="data/urop-cifar10.js" defer></script>
+<script src="dashboard.js" defer></script>
+</head>
+<body>
+<main class="page">
+  <header>
+    <p class="context">Hardware Decision Analytics Tool</p>
+    <h1>Design-space dashboard</h1>
+    <p class="lede">Pick a device and narrow any range. Designs outside the budget fade in every view, the Pareto front is redrawn, and a design&#8217;s detail shows its structure and its latency on all six devices. Each metric is tagged as measured, estimated, computed or trained. The address bar keeps the view, so a link reproduces it.</p>
+  </header>
+
+  <figure class="fig" id="dashFig"><div class="fig-panel"><noscript>This dashboard needs JavaScript.</noscript></div></figure>
+
+  <section class="notes" aria-label="Data and limits">
+    <div><h2>Hardware cost</h2><p>From HW-NAS-Bench. Edge GPU, Raspberry Pi 4, Edge TPU and Pixel 3 values were measured by its authors; ASIC (Eyeriss) and FPGA (ZC706) values are their estimates.</p></div>
+    <div><h2>Accuracy</h2><p>CIFAR-10 test accuracy from the NASLib copy of NAS-Bench-201. It appears to be a single training run, within about 0.1 points of the multi-seed means in the NAS-Bench-201 paper.</p></div>
+    <div><h2>Missing and broken cells</h2><p>Edge TPU latency is missing for 4,699 cells. 341 cells have no path to the output; they score 10% and are hidden by default.</p></div>
+    <div><h2>UROP1100 runs</h2><p>38 completed runs of a LUT-network sweep. Slice and pin reductions come from the training script&#8217;s packing model, not FPGA synthesis.</p></div>
+    <div><h2>Checks</h2><p>The Pareto function here returns the same sets as the repository&#8217;s Python engine on random, constrained, missing-value and tie-heavy subsets and on all 15,284 connected cells (<code>data_prep/parity_check.py</code>).</p></div>
+  </section>
+
+  <footer>
+    <a href="https://github.com/jkhlim125/Hardware-Decision-Analytics-Tool">Repository</a>
+    <a href="https://jkhlim125.github.io/project-tool.html">Project page</a>
+    <a href="https://github.com/RICE-EIC/HW-NAS-Bench">HW-NAS-Bench (Li et al., ICLR 2021)</a>
+    <a href="https://arxiv.org/abs/2001.00326">NAS-Bench-201 (Dong and Yang, ICLR 2020)</a>
+    <a href="https://github.com/automl/NASLib">NASLib</a>
+  </footer>
+</main>
+</body>
+</html>
