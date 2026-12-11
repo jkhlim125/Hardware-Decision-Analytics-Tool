@@ -3,7 +3,7 @@
 Usage:
     python -I build_site_data.py <hw-nas-bench dir> <urop parsed json> <out dir>
 
-Outputs:
+Outputs (each also as a .js file that sets a window global, for docs/data/):
     hwnas_cifar10.json  columnar table for the 15,625 NAS-Bench-201 cells on CIFAR-10
     urop_cifar10.json   UROP1100 LUT-network sweep runs (completed runs only; incomplete listed in meta)
 """
@@ -178,11 +178,16 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     hwd = build_hwnas(hw_dir)
     ud = build_urop(urop_path)
-    for name, obj in [("hwnas_cifar10.json", hwd), ("urop_cifar10.json", ud)]:
+    js = [("hwnas-cifar10.js", "HWNAS_CIFAR10", "NAS-Bench-201 cells on CIFAR-10 with HW-NAS-Bench hardware cost. Built by build_site_data.py; see meta.sources."),
+          ("urop-cifar10.js", "UROP_CIFAR10", "UROP1100 LUT-network sweep, completed runs. Built by build_site_data.py.")]
+    for (name, obj), (js_name, var, comment) in zip([("hwnas_cifar10.json", hwd), ("urop_cifar10.json", ud)], js):
         p = os.path.join(out_dir, name)
+        body = json.dumps(obj, separators=(",", ":"))
         with open(p, "w") as f:
-            json.dump(obj, f, separators=(",", ":"))
-        print(name, os.path.getsize(p), "bytes")
+            f.write(body)
+        with open(os.path.join(out_dir, js_name), "w") as f:
+            f.write(f"// {comment}\nwindow.{var}={body};\n")
+        print(name, os.path.getsize(p), "bytes;", js_name)
     print("hwnas disconnected:", sum(not c for c in hwd["connected"]),
           "edgetpu missing:", sum(v is None for v in hwd["cols"]["edgetpu_latency"]))
     print("urop complete:", len(ud["rows"]), "incomplete:", len(ud["meta"]["incomplete_runs"]))
