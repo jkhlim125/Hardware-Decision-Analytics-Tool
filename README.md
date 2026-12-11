@@ -1,4 +1,4 @@
-# Constraint-Aware Hardware Design Decision Support Dashboard
+# Hardware Decision Analytics Tool
 
 https://hardware-aware-neural-network-trade-off-analysis-dashboard-esw.streamlit.app/
 

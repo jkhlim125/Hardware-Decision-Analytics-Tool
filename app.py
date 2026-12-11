@@ -28,7 +28,7 @@ from recommendation import (
 )
 
 
-APP_TITLE = "Constraint-First Hardware Design Decision Tool"
+APP_TITLE = "Hardware Decision Analytics Tool"
 SAMPLE_DIR = Path("sample_data")
 DEFAULT_MIN_ACCURACY = 90.0
 DEFAULT_MAX_LATENCY = 1500.0
