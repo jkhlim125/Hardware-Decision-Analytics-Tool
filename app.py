@@ -495,6 +495,11 @@ else:
         pareto_df["efficiency_proxy"] = compute_efficiency_proxy(pareto_df)
     pareto_count = int(pareto_df["is_pareto"].sum()) if "is_pareto" in pareto_df.columns else 0
     st.caption(f"Pareto-optimal feasible candidates: {pareto_count}")
+    if "pareto_excluded_missing" in pareto_df.columns and pareto_df["pareto_excluded_missing"].any():
+        st.warning(
+            f"{int(pareto_df['pareto_excluded_missing'].sum())} candidate(s) have a missing value in a selected "
+            "objective and are excluded from the Pareto frontier (see `pareto_excluded_missing`)."
+        )
 
     if show_insight:
         st.markdown(_build_pareto_summary(pareto_df))
@@ -508,6 +513,7 @@ else:
         pareto_table,
         [
             "is_pareto",
+            "pareto_excluded_missing",
             "config_id",
             "design_type",
             "accuracy",

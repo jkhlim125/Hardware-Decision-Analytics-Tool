@@ -200,7 +200,8 @@ def compute_dominance_strength(
     if out.empty or not active_objectives or pts.empty:
         return out
 
-    candidate_idxs = pts.index[pts.notna().any(axis=1)].tolist()
+    # Rows with any missing objective are excluded (see compute_pareto_frontier).
+    candidate_idxs = pts.index[pts.notna().all(axis=1)].tolist()
     for i in candidate_idxs:
         dominates_count = 0
         dominated_by_count = 0
@@ -228,16 +229,27 @@ def compute_pareto_frontier(
     """
     Mark Pareto-optimal candidates across selected objectives.
 
-    Pareto-optimal means: no other candidate is strictly better in all objectives
-    (with at least one strict improvement) under the given directions.
+    Pareto-optimal means: no other candidate is at least as good in all objectives
+    and strictly better in at least one, under the given directions.
+
+    Missing-value rule: a candidate with NaN in ANY active objective cannot be
+    compared fairly, so it is excluded from the frontier (`flag_column` is False)
+    and flagged in `pareto_excluded_missing`. It also takes no part in dominating
+    other candidates. This applies regardless of the constraint-stage missing
+    metric policy, because dominance is undefined without all objective values.
+
+    Ties: candidates that are equal on every objective do not dominate each
+    other, so all of them stay on the frontier.
     """
     out, active_objectives, active_directions, pts = _resolve_objectives(df, objectives, directions)
     out[flag_column] = False
+    out["pareto_excluded_missing"] = False
 
     if out.empty or not active_objectives or pts.empty:
         return out
 
-    comparable_rows = pts.notna().any(axis=1)
+    comparable_rows = pts.notna().all(axis=1)
+    out["pareto_excluded_missing"] = ~comparable_rows
     if not comparable_rows.any():
         return out
 
