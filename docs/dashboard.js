@@ -284,62 +284,71 @@
   }
   const narrowedKeys = () => Object.entries(cur().c).filter(([, [a, b]]) => a > 0 || b < STEPS).map(([k]) => k);
 
+
   /* ---------- DOM skeleton ---------- */
   const panel = root.querySelector('.fig-panel');
   panel.classList.add('dash');
   panel.innerHTML = `
-    <div class="fig-head">
-      <h3>Design-space explorer</h3>
-      <div class="fig-controls">
-        <span class="fig-toggle" role="group" aria-label="Dataset">
-          <button type="button" data-ds="hw" aria-pressed="true">NAS-Bench-201 × HW-NAS-Bench</button>
-          <button type="button" data-ds="urop" aria-pressed="false">UROP1100 LUT sweep</button>
-        </span>
-        <label class="dash-hwonly" for="dashDev">Device <select id="dashDev"></select></label>
-        <span class="dash-badge" id="dashBadge"></span>
-        <label class="dash-hwonly dash-check" for="dashHide"><input type="checkbox" id="dashHide" checked> Hide disconnected cells</label>
-        <button type="button" class="fig-btn" id="dashReset">Reset view</button>
+    <div class="dash-top">
+      <h3 class="dash-title">Design-space explorer</h3>
+      <div class="dash-tabs" role="group" aria-label="Dataset">
+        <button type="button" data-ds="hw" aria-pressed="true">NAS-Bench-201 × HW-NAS-Bench</button>
+        <button type="button" data-ds="urop" aria-pressed="false">UROP1100 LUT sweep</button>
       </div>
+      <label class="dash-dev dash-hwonly" for="dashDev">Device <select id="dashDev"></select></label>
     </div>
-    <p class="fig-readout" id="dashReadout" role="status" aria-live="polite"></p>
+    <p class="sr-only" id="dashReadout" role="status" aria-live="polite"></p>
     <div class="dash-grid">
-      <div class="dash-col">
-        <section class="dash-block" aria-labelledby="dashScatterTitle">
-          <div class="dash-bhead"><h4 id="dashScatterTitle">Accuracy and cost</h4>
-            <div class="fig-controls">
+      <details class="dash-cons" id="dashCons" open>
+        <summary><span class="dash-cons-title">Constraints<span id="dashNarrowed"></span></span><span class="dash-count" id="dashCount"></span></summary>
+        <p class="dash-note">A narrowed range also drops cells that have no value for that metric; a range at its full extent drops nothing.</p>
+        <div id="dashRows"></div>
+        <div class="dash-cons-foot">
+          <label class="dash-hwonly dash-check" for="dashHide"><input type="checkbox" id="dashHide" checked> Hide disconnected cells</label>
+          <button type="button" class="fig-btn" id="dashReset">Reset view</button>
+        </div>
+      </details>
+      <div class="dash-keys" id="dashKeys" aria-hidden="true">
+        <div class="dash-key"><b id="dashK1"></b><span id="dashK1l"></span></div>
+        <div class="dash-key"><b id="dashK2"></b><span id="dashK2l"></span></div>
+        <div class="dash-key dash-key-sel"><b id="dashK3"></b><span id="dashK3l"></span></div>
+      </div>
+      <section class="dash-main" aria-labelledby="dashScatterTitle">
+        <div class="dash-bhead">
+          <h4 id="dashScatterTitle"></h4>
+          <span class="dash-kind" id="dashBadge"></span>
+          <details class="dash-axes"><summary>Change axes</summary>
+            <div class="dash-axes-body">
               <label for="dashX">X axis <select id="dashX"></select></label>
               <label for="dashY">Y axis <select id="dashY"></select></label>
-            </div></div>
-          <div class="dash-plot" id="dashMain"></div>
-          <p class="dash-legend" aria-hidden="true">
-            <span><i class="sw sw-par"></i>Pareto set</span><span><i class="sw sw-ok"></i>Meets constraints</span><span><i class="sw sw-no"></i>Outside constraints</span><span><i class="sw sw-sel"></i>Selected</span>
-          </p>
-          <p class="dash-note dash-hwonly">Accuracy is a single training run; differences of a few tenths of a point are within run-to-run noise.</p>
-        </section>
-        <section class="dash-block" aria-labelledby="dashConsTitle" id="dashCons">
-          <div class="dash-bhead"><h4 id="dashConsTitle">Constraints</h4><p class="dash-count" id="dashCount"></p></div>
-          <p class="dash-note">Each range keeps cells inside it. A narrowed range also excludes cells that have no value for that metric (missing measurements); a range left at its full extent excludes nothing.</p>
-          <div id="dashRows"></div>
-        </section>
-      </div>
-      <div class="dash-col">
-        <section class="dash-block dash-hwonly" aria-labelledby="dashCmpTitle">
-          <div class="dash-bhead"><h4 id="dashCmpTitle">Device comparison</h4>
-            <div class="fig-controls"><label for="dashDev2">Compare with <select id="dashDev2"></select></label></div></div>
-          <div class="dash-plot dash-mini" id="dashMini"></div>
-          <p class="dash-note" id="dashMiniNote"></p>
-        </section>
-        <section class="dash-block" aria-labelledby="dashDetTitle">
-          <div class="dash-bhead"><h4 id="dashDetTitle">Selected candidate</h4>
-            <div class="fig-controls dash-step">
-              <button type="button" class="fig-btn" id="dashPrev" aria-label="Previous Pareto cell">&larr;</button>
-              <button type="button" class="fig-btn" id="dashNext" aria-label="Next Pareto cell">&rarr;</button>
-              <label for="dashIdx">Index <input type="number" id="dashIdx" min="0" step="1"></label>
-              <button type="button" class="fig-btn" id="dashClear">Clear</button>
-            </div></div>
-          <div id="dashDetail" class="dash-detail"></div>
-        </section>
-      </div>
+            </div>
+          </details>
+        </div>
+        <div class="dash-plot" id="dashMain"></div>
+        <p class="dash-legend" aria-hidden="true">
+          <span><i class="sw sw-par"></i>Pareto front</span><span><i class="sw sw-ok"></i>Meets constraints</span><span><i class="sw sw-no"></i>Outside constraints</span><span><i class="sw sw-sel"></i>Selected</span>
+        </p>
+        <p class="dash-note" id="dashUndrawn" hidden></p>
+        <p class="dash-note dash-hwonly">Accuracy is a single training run; differences of a few tenths of a point are within run-to-run noise.</p>
+      </section>
+      <section class="dash-side" aria-labelledby="dashDetTitle">
+        <div class="dash-bhead"><h4 id="dashDetTitle">Pareto front</h4></div>
+        <div class="dash-step">
+          <button type="button" class="fig-btn" id="dashPrev" aria-label="Previous Pareto cell">&larr;</button>
+          <button type="button" class="fig-btn" id="dashNext" aria-label="Next Pareto cell">&rarr;</button>
+          <label for="dashIdx">Index <input type="number" id="dashIdx" min="0" step="1"></label>
+          <button type="button" class="fig-btn" id="dashClear" hidden>Clear</button>
+        </div>
+        <div id="dashDetail" class="dash-detail"></div>
+      </section>
+      <section class="dash-cmp dash-hwonly" aria-labelledby="dashCmpTitle">
+        <div class="dash-bhead"><h4 id="dashCmpTitle">Device comparison</h4>
+          <label class="dash-cmp-sel" for="dashDev2">Compare with <select id="dashDev2"></select></label></div>
+        <p class="dash-cmpline" id="dashMiniNote"></p>
+        <div class="dash-plot dash-mini" id="dashMini"></div>
+        <p class="dash-legend" id="dashMiniLegend" aria-hidden="true"></p>
+        <p class="dash-note" id="dashMiniFoot"></p>
+      </section>
     </div>`;
   const $ = (id) => document.getElementById(id);
   const readout = $('dashReadout');
@@ -379,7 +388,7 @@
       });
       new ResizeObserver(() => {
         const w = Math.round(host.clientWidth);
-        if (this.last && Math.abs(w - this.last.w) > 2) this.render(this.spec);
+        if (this.last && Math.abs(w - this.last.w) > 2) (this.o.rerender || (() => this.render(this.spec)))();
       }).observe(host);
     }
 
@@ -463,15 +472,16 @@
         next[i] = head[gy * gcols + gx]; head[gy * gcols + gx] = i;
       }
       this.grid = {cell, cols: gcols, rows: grows, head, next, px: pxa, py: pya};
-      drawLayer(0, C.faint, small ? 0.8 : 0.4);
-      drawLayer(1, C.blue, small ? 0.6 : 0.3);
+      const P = this.o.pal;
+      drawLayer(0, P.l0[0], small ? P.l0[2] : P.l0[1]);
+      drawLayer(1, P.l1[0], small ? P.l1[2] : P.l1[1]);
       ctx.globalAlpha = 1;
       // Pareto points as circles
-      ctx.fillStyle = '#16327f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
+      ctx.fillStyle = P.par; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
       if (spec.pareto) {
         for (const i of spec.pareto) {
           if (xs[i] === null || ys[i] === null) continue;
-          ctx.beginPath(); ctx.arc(pxa[i], pya[i], small ? 4.5 : 3.6, 0, 6.2832); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.arc(pxa[i], pya[i], small ? P.r[1] : P.r[0], 0, 6.2832); ctx.fill(); ctx.stroke();
         }
       }
 
@@ -511,23 +521,31 @@
 
   // A ring is drawn only for a point that is visible (not hidden) and has a value on both axes.
   function grid_has(sc, i) { const sp = sc.spec; return sp.vmask[i] === 1 && sp.xs[i] !== null && sp.ys[i] !== null; }
-  const isNarrow = () => window.matchMedia('(max-width: 620px)').matches;
+
+  const PAL_MAIN = {l0: [C.faint, 0.4, 0.8], l1: [C.blue, 0.3, 0.6], par: '#16327f', r: [3.6, 4.5]};
+  // Comparison plot: the front is dark and larger, everything else is a light grey.
+  const PAL_CMP = {l0: ['#dde1e6', 0.55, 0.7], l1: ['#a4adb9', 0.5, 0.8], par: '#16327f', r: [5.2, 6]};
+  const plotH = (host, tall, short) => { const w = host.clientWidth; return w < 480 ? short : tall; };
   const main = new Scatter($('dashMain'), {
-    height: () => (isNarrow() ? 320 : 420),
+    height: () => plotH($('dashMain'), 480, 320),
     margin: {l: 48, r: 14, t: 22, b: 44},
+    pal: PAL_MAIN,
     tip: (i) => tipHtml(i, 'main'),
     onPick: (i) => select(i, true),
     onStep: (d) => stepPareto(d),
+    rerender: () => { if (V) renderMain(); },
   });
   const mini = new Scatter($('dashMini'), {
-    height: () => (isNarrow() ? 280 : 300),
-    margin: {l: 44, r: 12, t: 22, b: 44},
+    height: () => plotH($('dashMini'), 320, 280),
+    margin: {l: 48, r: 14, t: 22, b: 44},
+    pal: PAL_CMP,
     tip: (i) => tipHtml(i, 'mini'),
     onPick: (i) => select(i, true),
+    rerender: () => { if (V) renderMini(); },
   });
 
   /* ---------- computed view ---------- */
-  let V = null; // {vis, visMask, feasVis, status, pareto, excl, ms}
+  let V = null; // {vis, feasVis, status, pareto, excl, cons, undrawn, cmp, ms}
   function visibleFor(D) {
     const key = D.id === 'hw' ? (S.hide ? 'conn' : 'all') : 'all';
     if (D.visCache[key]) return D.visCache[key];
@@ -549,6 +567,23 @@
     return (D.visCache[key] = {mask, idx, medians});
   }
 
+  // Device comparison: the front of device latency against the current y metric, and the same for the
+  // second device, both over the same feasible set. A y axis that is itself one of the two latencies
+  // would make the comparison degenerate, so accuracy is used then.
+  function compareFronts(D, st, feasVis, par) {
+    const dx = devByKey[S.dev], dy = devByKey[S.dev2];
+    const yk = (st.y === dx.latency || st.y === dy.latency) ? 'acc' : st.y;
+    const yb = D.byKey[yk].better;
+    const frontA = (st.x === dx.latency && yk === st.y) ? par : CORE.pareto(feasVis, D.cols, dx.latency, D.byKey[dx.latency].better, yk, yb);
+    const frontB = CORE.pareto(feasVis, D.cols, dy.latency, D.byKey[dy.latency].better, yk, yb);
+    const onB = new Set(frontB);
+    const status = new Uint8Array(D.n);
+    for (const i of feasVis) status[i] = 1;
+    for (const i of frontA) status[i] = 2;
+    const both = frontA.reduce((c, i) => c + (onB.has(i) ? 1 : 0), 0);
+    return {dx, dy, yk, frontA, frontB, status, both, sameAsMain: frontA === par};
+  }
+
   function compute() {
     const t0 = performance.now();
     const D = ds(), st = cur();
@@ -568,7 +603,8 @@
     if (st.sel >= 0 && !vis.mask[st.sel]) st.sel = -1;
     let undrawn = 0;
     for (const i of feasVis) if (D.cols[st.x][i] === null || D.cols[st.y][i] === null) undrawn++;
-    V = {vis, feasVis, status, pareto: par, excl, cons, undrawn, ms: performance.now() - t0};
+    const cmp = D.id === 'hw' ? compareFronts(D, st, feasVis, par) : null;
+    V = {vis, feasVis, status, pareto: par, excl, cons, undrawn, cmp, ms: performance.now() - t0};
   }
 
   /* ---------- tooltips ---------- */
@@ -576,16 +612,16 @@
   const lab = (m) => m.label + est(m.kind);
   function metricLabel(m) { return m.unit ? `${lab(m)} (${m.unit})` : lab(m); }
   const fv = (v, unit) => (v === null || v === undefined || v !== v ? 'no value' : fmt(v) + (unit ? ' ' + unit : ''));
-  const KINDS = {measured: 'measured', estimated: 'estimated', trained: 'trained', computed: 'computed', 'model-computed': 'model-computed'};
   function tipHtml(i, which) {
     const D = ds(), st = cur();
-    const status = V.status[i];
-    const tag = status === 2 ? 'Pareto set' : status === 1 ? 'meets constraints' : 'outside constraints';
-    let a, b;
+    let tag, a, b;
     if (which === 'mini') {
-      const dx = devByKey[S.dev], dy = devByKey[S.dev2];
+      const dx = V.cmp.dx, dy = V.cmp.dy, s = V.cmp.status[i];
+      tag = s === 2 ? `on the ${dx.label} front` : s === 1 ? 'meets constraints' : 'outside constraints';
       a = [dx.label + ' latency' + est(dx.kind), D.cols[dx.latency][i], 'ms']; b = [dy.label + ' latency' + est(dy.kind), D.cols[dy.latency][i], 'ms'];
     } else {
+      const s = V.status[i];
+      tag = s === 2 ? 'Pareto front' : s === 1 ? 'meets constraints' : 'outside constraints';
       const mx = D.byKey[st.x], my = D.byKey[st.y];
       a = [lab(mx), D.cols[st.x][i], mx.unit]; b = [lab(my), D.cols[st.y][i], my.unit];
     }
@@ -598,7 +634,7 @@
     const D = ds(), st = cur();
     const mx = D.byKey[st.x], my = D.byKey[st.y];
     const hint = (m) => (m.better === 'min' ? 'lower is better' : 'higher is better');
-    const narrow = isNarrow();
+    const narrow = $('dashMain').clientWidth < 480;
     const xl = narrow ? metricLabel(mx) : `${metricLabel(mx)}, ${hint(mx)}`;
     const yl = narrow ? metricLabel(my) : `${metricLabel(my)}, ${hint(my)}`;
     $('dashScatterTitle').textContent = S.d === 'hw' ? `Accuracy and cost across ${int(V.vis.idx.length)} cells` : 'Accuracy and resources across LUT-network sweeps';
@@ -606,66 +642,105 @@
     main.render({
       xs: D.cols[st.x], ys: D.cols[st.y], idx: V.vis.idx, vmask: V.vis.mask, status: V.status, pareto: V.pareto, sel: st.sel,
       xLabel: xl, yLabel: yl,
-      aria: `Scatter plot of ${lab(my)} against ${lab(mx)} for ${int(V.vis.idx.length)} candidates. ${int(V.feasVis.length)} meet the constraints and ${int(V.pareto.length)} form the Pareto set.${missing ? ` ${int(missing)} candidates lack a value on one axis and are not drawn.` : ''} Use the left and right arrow keys to step along the Pareto set. The status line above the plot summarizes the result.`,
+      aria: `Scatter plot of ${lab(my)} against ${lab(mx)} for ${int(V.vis.idx.length)} candidates. ${int(V.feasVis.length)} meet the constraints and ${int(V.pareto.length)} form the Pareto front.${missing ? ` ${int(missing)} candidates lack a value on one axis and are not drawn.` : ''} Use the left and right arrow keys to step along the Pareto front. The status line above the plot summarizes the result.`,
     });
+    const un = $('dashUndrawn');
+    un.hidden = !(V.undrawn > 0);
+    if (V.undrawn > 0) un.textContent = `${int(V.undrawn)} of the candidates that meet the budget have no value on one of the axes and are not drawn.`;
   }
   function renderMini() {
     if (S.d !== 'hw') return;
-    const D = ds();
-    const dx = devByKey[S.dev], dy = devByKey[S.dev2];
-    const sel = cur().sel;
+    const D = ds(), st = cur();
+    const {dx, dy, yk, frontA, frontB, status, both, sameAsMain} = V.cmp;
+    const my = D.byKey[yk];
+    const nA = frontA.length, f = V.feasVis.length;
+    const title = $('dashCmpTitle');
+    if (!f) title.textContent = `Where do the ${dx.label} front cells sit on ${dy.label}?`;
+    else title.textContent = `Where ${nA === 1 ? 'does the 1 cell' : `do the ${int(nA)} cells`} on the ${dx.label} front sit on ${dy.label}?`;
     mini.render({
-      xs: D.cols[dx.latency], ys: D.cols[dy.latency], idx: V.vis.idx, vmask: V.vis.mask, status: V.status, pareto: V.pareto, sel, line: false,
+      xs: D.cols[dx.latency], ys: D.cols[dy.latency], idx: V.vis.idx, vmask: V.vis.mask, status, pareto: frontA, sel: st.sel, line: false,
       xLabel: `${dx.label} latency${est(dx.kind)} (ms)`, yLabel: `${dy.label} latency${est(dy.kind)} (ms)`,
-      aria: `Scatter plot of ${dy.label} latency against ${dx.label} latency. Dark points are the Pareto set of the main plot.`,
+      aria: `Scatter plot of ${dy.label} latency against ${dx.label} latency. Dark points are the ${int(nA)} cells on the ${dx.label} front.`,
     });
-    const onP = V.pareto.filter((i) => D.cols[dy.latency][i] !== null).length;
-    $('dashMiniNote').textContent = `Dark points are the ${int(V.pareto.length)} Pareto cells of the main plot${dy.latency === 'edgetpu_latency' || dx.latency === 'edgetpu_latency' ? `; ${int(V.pareto.length - onP)} of them have no Edge TPU value and are not drawn` : ''}. Their position on the second device shows how well one device's best cells transfer. ${dx.label} is ${dx.kind}, ${dy.label} is ${dy.kind}.`;
+    const line = $('dashMiniNote');
+    if (!f) line.textContent = 'No cell meets the budget, so there are no fronts to compare.';
+    else if (!nA) line.textContent = `No cell has a ${dx.label} latency and a ${my.label} value, so there is no front to compare.`;
+    else line.innerHTML = `<b>${int(both)} of ${int(nA)}</b> ${nA === 1 ? 'is' : 'are'} also on the ${dy.label} front (latency against ${my.label}, over the ${int(f)} cells that meet the budget).`;
+    $('dashMiniLegend').innerHTML = `<span><i class="sw sw-front"></i>${dx.label} front (${int(nA)})</span><span><i class="sw sw-grey"></i>Other cells that meet the budget</span><span><i class="sw sw-pale"></i>Outside constraints</span><span><i class="sw sw-sel"></i>Selected</span>`;
+    const miss = frontA.filter((i) => D.cols[dy.latency][i] === null).length;
+    let foot = `${dx.label} is ${dx.kind}, ${dy.label} is ${dy.kind}.`;
+    if (miss) foot = `${int(miss)} of the ${int(nA)} have no ${dy.label} value and are not drawn. ${foot}`;
+    if (!sameAsMain) foot += ` The main plot uses a different x axis, so these fronts are computed separately from it.`;
+    if (yk !== st.y) foot += ` Accuracy is used because the y axis is itself a device latency.`;
+    $('dashMiniFoot').textContent = foot;
   }
 
-  function fmtRange(m, v) {
-    const s = fmt(v);
-    return s;
+  /* ---------- constraint rows ---------- */
+  function fmtRange(m, v) { return fmt(v); }
+  let rowRefs = {}, groupRefs = [];
+  function groupMetrics(D) {
+    if (D.id !== 'hw') return {general: D.metrics, groups: []};
+    const used = new Set();
+    const groups = D.devices.map((dv) => {
+      const items = [dv.latency, dv.energy].filter(Boolean).map((k) => { used.add(k); return D.byKey[k]; });
+      return {dv, items};
+    });
+    return {general: D.metrics.filter((m) => !used.has(m.key)), groups};
   }
-  let rowRefs = {};
+  function makeRow(m, name, tagKind) {
+    const st = cur();
+    const pos = st.c[m.key] || [0, STEPS];
+    st.c[m.key] = pos;
+    const row = h('div', {class: 'dash-crow'});
+    const tag = tagKind ? `<span class="${(m.kind === 'estimated' || m.kind === 'model-computed') ? 'dash-kind is-est' : 'dash-kind'}" title="${m.source}">${m.kind}</span>` : '';
+    row.innerHTML = `
+      <div class="dash-chead"><span class="dash-cname" title="${m.source}">${name}${m.unit ? ` <span class="dash-unit">(${m.unit})</span>` : ''}</span>${tag}</div>
+      <div class="dash-range">
+        <output class="dash-lo"></output>
+        <div class="dash-dual"><div class="dash-track"></div><div class="dash-fill"></div>
+          <input type="range" min="0" max="${STEPS}" step="1" value="${pos[0]}" aria-label="${m.label} minimum">
+          <input type="range" min="0" max="${STEPS}" step="1" value="${pos[1]}" aria-label="${m.label} maximum"></div>
+        <output class="dash-hi"></output>
+      </div>
+      <div class="dash-cex"></div>`;
+    const [lo, hi] = row.querySelectorAll('input');
+    const ref = {row, lo, hi, outLo: row.querySelector('.dash-lo'), outHi: row.querySelector('.dash-hi'), fill: row.querySelector('.dash-fill'), ex: row.querySelector('.dash-cex'), m, group: null};
+    rowRefs[m.key] = ref;
+    const sync = (which) => {
+      let a = +lo.value, b = +hi.value;
+      if (a > b) { if (which === 'lo') { a = b; lo.value = a; } else { b = a; hi.value = b; } }
+      st.c[m.key] = [a, b];
+      paintRow(ref);
+      schedule(true);
+    };
+    lo.addEventListener('input', () => sync('lo'));
+    hi.addEventListener('input', () => sync('hi'));
+    lo.addEventListener('focus', () => { lo.style.zIndex = 3; hi.style.zIndex = 2; });
+    hi.addEventListener('focus', () => { hi.style.zIndex = 3; lo.style.zIndex = 2; });
+    return ref;
+  }
   function buildRows() {
-    const D = ds(), st = cur();
+    const D = ds();
     const host = $('dashRows');
     host.replaceChildren();
-    rowRefs = {};
-    for (const m of D.metrics) {
-      const pos = st.c[m.key] || [0, STEPS];
-      st.c[m.key] = pos;
-      const row = h('div', {class: 'dash-crow'});
-      const kindCls = (m.kind === 'estimated' || m.kind === 'model-computed') ? 'dash-kind is-est' : 'dash-kind';
-      row.innerHTML = `
-        <div class="dash-chead"><span class="dash-cname">${m.label}${m.unit ? ` <span class="dash-unit">(${m.unit})</span>` : ''}</span>
-          <span class="${kindCls}" title="${m.source}">${m.kind}</span>
-          <span class="dash-cex"></span></div>
-        <div class="dash-range">
-          <output class="dash-lo"></output>
-          <div class="dash-dual"><div class="dash-track"></div><div class="dash-fill"></div>
-            <input type="range" min="0" max="${STEPS}" step="1" value="${pos[0]}" aria-label="${m.label} minimum">
-            <input type="range" min="0" max="${STEPS}" step="1" value="${pos[1]}" aria-label="${m.label} maximum"></div>
-          <output class="dash-hi"></output>
-        </div>`;
-      host.append(row);
-      const [lo, hi] = row.querySelectorAll('input');
-      const ref = {row, lo, hi, outLo: row.querySelector('.dash-lo'), outHi: row.querySelector('.dash-hi'), fill: row.querySelector('.dash-fill'), ex: row.querySelector('.dash-cex'), m};
-      rowRefs[m.key] = ref;
-      const sync = (which) => {
-        let a = +lo.value, b = +hi.value;
-        if (a > b) { if (which === 'lo') { a = b; lo.value = a; } else { b = a; hi.value = b; } }
-        st.c[m.key] = [a, b];
-        paintRow(ref);
-        schedule(true);
-      };
-      lo.addEventListener('input', () => sync('lo'));
-      hi.addEventListener('input', () => sync('hi'));
-      lo.addEventListener('focus', () => { lo.style.zIndex = 3; hi.style.zIndex = 2; });
-      hi.addEventListener('focus', () => { hi.style.zIndex = 3; lo.style.zIndex = 2; });
-      paintRow(ref);
+    rowRefs = {}; groupRefs = [];
+    const {general, groups} = groupMetrics(D);
+    for (const m of general) { const ref = makeRow(m, m.label, true); host.append(ref.row); paintRow(ref); }
+    if (groups.length) host.append(h('p', {class: 'dash-gcap'}, 'Per device'));
+    for (const g of groups) {
+      const det = h('details', {class: 'dash-group'});
+      det.innerHTML = `<summary><span class="dash-gname">${g.dv.label}</span><span class="${g.dv.kind === 'estimated' ? 'dash-kind is-est' : 'dash-kind'}">${g.dv.kind}</span><span class="dash-gnar"></span></summary>`;
+      const refs = g.items.map((m) => {
+        const ref = makeRow(m, m.key === g.dv.latency ? 'Latency' : 'Energy', m.kind !== g.dv.kind);
+        ref.group = det; det.append(ref.row); paintRow(ref);
+        return ref;
+      });
+      host.append(det);
+      const gr = {dv: g.dv, det, refs, nar: det.querySelector('.dash-gnar')};
+      groupRefs.push(gr);
+      det.open = g.dv.key === S.dev || refs.some((r) => r.row.classList.contains('is-narrowed'));
     }
+    paintGroups();
   }
   function paintRow(ref) {
     const st = cur();
@@ -678,16 +753,44 @@
     ref.fill.style.left = `${a / STEPS * 100}%`;
     ref.fill.style.right = `${(1 - b / STEPS) * 100}%`;
     ref.row.classList.toggle('is-narrowed', a > 0 || b < STEPS);
+    paintGroups();
+  }
+  function paintGroups() {
+    for (const g of groupRefs) {
+      const k = g.refs.filter((r) => r.row.classList.contains('is-narrowed')).length;
+      g.nar.textContent = k ? `${k} narrowed` : '';
+    }
+  }
+  function openDeviceGroup() {
+    for (const g of groupRefs) if (g.dv.key === S.dev) g.det.open = true;
   }
   function renderRows() {
     for (const [key, ref] of Object.entries(rowRefs)) {
       const n = V.excl[key] || 0;
       const narrowed = ref.row.classList.contains('is-narrowed');
-      ref.ex.textContent = narrowed ? `excludes ${int(n)}` : 'no limit set';
+      ref.ex.textContent = narrowed ? `excludes ${int(n)}` : '';
       ref.ex.classList.toggle('is-on', narrowed && n > 0);
     }
     const total = V.vis.idx.length;
+    const nk = narrowedKeys().length;
     $('dashCount').innerHTML = `<b>${int(V.feasVis.length)}</b> of ${int(total)} feasible`;
+    $('dashNarrowed').textContent = nk ? ` (${nk} narrowed)` : '';
+  }
+
+  /* ---------- key numbers ---------- */
+  function renderKeys() {
+    const D = ds(), st = cur();
+    const unit = D.id === 'hw' ? 'cells' : 'sweep runs';
+    const total = V.vis.idx.length, f = V.feasVis.length;
+    $('dashK1').textContent = int(f);
+    $('dashK1l').textContent = `meet the budget, of ${int(total)} ${unit}`;
+    const degenerate = st.x === st.y;
+    $('dashK2').textContent = f && !degenerate ? int(V.pareto.length) : '–';
+    $('dashK2l').textContent = degenerate ? 'pick two different axes' : 'on the Pareto front';
+    const sel = st.sel;
+    $('dashK3').textContent = sel >= 0 ? `#${sel}` : '–';
+    $('dashK3l').textContent = sel >= 0 ? `selected, ${V.status[sel] === 2 ? 'on the front' : V.status[sel] === 1 ? 'meets the budget' : 'outside the budget'}` : 'nothing selected';
+    $('dashKeys').classList.toggle('has-sel', sel >= 0);
   }
 
   /* ---------- detail ---------- */
@@ -754,16 +857,33 @@
     return {dom, top};
   }
 
+  function paretoList() {
+    const D = ds(), st = cur();
+    const mx = D.byKey[st.x], my = D.byKey[st.y];
+    if (!V.feasVis.length) return `<p class="dash-note">No candidate meets the budget. Widen a range in the constraints.</p>`;
+    if (st.x === st.y) return `<p class="dash-note">X and Y are the same metric, so there is no trade-off to compare. Pick two different axes.</p>`;
+    if (!V.pareto.length) return `<p class="dash-note">No candidate that meets the budget has a value on both axes.</p>`;
+    const MAXROWS = 300;
+    const rows = V.pareto.slice(0, MAXROWS).map((i) => `<button type="button" class="dash-prow" data-idx="${i}" aria-label="Select #${i}: ${fv(D.cols[st.x][i], mx.unit)}, ${fv(D.cols[st.y][i], my.unit)}"><span>#${i}</span><span>${fmt(D.cols[st.x][i])}</span><span>${fmt(D.cols[st.y][i])}</span></button>`).join('');
+    const more = V.pareto.length > MAXROWS ? `<p class="dash-note">${int(V.pareto.length - MAXROWS)} more not listed.</p>` : '';
+    return `<p class="dash-note">The cells nothing else beats on both axes. Click a row, or a point in a plot, to open it.</p>
+      <div class="dash-phead"><span>Cell</span><span>${metricLabel(mx)}</span><span>${metricLabel(my)}</span></div>
+      <div class="dash-plist">${rows}</div>${more}`;
+  }
+
   function renderDetail() {
     const D = ds(), st = cur();
     const i = st.sel;
     const body = $('dashDetail');
     $('dashIdx').max = D.n - 1;
     $('dashIdx').value = i >= 0 ? i : '';
+    $('dashClear').hidden = i < 0;
     if (i < 0) {
-      body.innerHTML = `<p class="dash-note">Click a point in either plot, or step along the Pareto set with the arrow buttons, to see its metrics, the constraints it fails and the cells that dominate it.</p>`;
+      $('dashDetTitle').textContent = `Pareto front${V.feasVis.length && st.x !== st.y ? ` (${int(V.pareto.length)})` : ''}`;
+      body.innerHTML = paretoList();
       return;
     }
+    $('dashDetTitle').textContent = D.id === 'hw' ? `Cell #${i}` : `Sweep #${i}`;
     const failed = new Set(CORE.failedKeys(D.cols, i, V.cons));
     const mx = D.byKey[st.x], my = D.byKey[st.y];
     const onPareto = V.status[i] === 2;
@@ -771,25 +891,19 @@
     const missingAxis = D.cols[st.x][i] === null || D.cols[st.y][i] === null;
     let html = '';
     if (D.id === 'hw') {
-      html += `<div class="dash-top">${cellSvg(HW.arch[i])}<div><p class="dash-id">Cell #${i}</p><p class="dash-sub">arch code ${HW.arch[i]}${HW.connected[i] ? '' : '<br><span class="dash-warn">disconnected: output unreachable, accuracy at chance</span>'}</p></div></div>`;
+      html += `<div class="dash-top-cell">${cellSvg(HW.arch[i])}<div><p class="dash-sub">arch code ${HW.arch[i]}${HW.connected[i] ? '' : '<br><span class="dash-warn">disconnected: output unreachable, accuracy at chance</span>'}</p></div></div>`;
     } else {
       const r = D.rows[i];
-      html += `<div class="dash-top dash-top-urop"><div><p class="dash-id">Sweep #${i}</p><p class="dash-sub">pack ratio ${r.pack_ratio}, global sparsity ${r.global_sparsity}<br>${r.source_log}, lines ${r.lines[0]}–${r.lines[1]}</p></div></div>`;
+      html += `<p class="dash-sub">pack ratio ${r.pack_ratio}, global sparsity ${r.global_sparsity}<br>${r.source_log}, lines ${r.lines[0]}–${r.lines[1]}</p>`;
       html += `<div class="dash-spark-wrap"><p class="dash-sub">Logged test accuracy</p>${sparkline(r)}</div>`;
     }
     html += `<p class="dash-verdict">${failed.size ? `Fails ${failed.size} constraint${failed.size > 1 ? 's' : ''}: ${[...failed].map((k) => D.byKey[k].label).join(', ')}.` : narrowedKeys().length ? 'Meets every constraint.' : 'No constraint is set.'}</p>`;
     if (missingAxis) html += `<p class="dash-verdict">Has no value on one of the current axes, so dominance is not defined.</p>`;
     else if (st.x === st.y) html += `<p class="dash-verdict">X and Y are the same metric, so there is no trade-off to compare. Pick two different axes to see dominance.</p>`;
-    else html += `<p class="dash-verdict">${onPareto ? 'On the Pareto set.' : ''} ${int(dom.length)} feasible candidate${dom.length === 1 ? '' : 's'} dominate${dom.length === 1 ? 's' : ''} it on ${lab(mx)} and ${lab(my)}.</p>`;
+    else html += `<p class="dash-verdict">${onPareto ? 'On the Pareto front. ' : ''}${int(dom.length)} feasible candidate${dom.length === 1 ? '' : 's'} dominate${dom.length === 1 ? 's' : ''} it on ${lab(mx)} and ${lab(my)}.</p>`;
     if (top.length && st.x !== st.y && !missingAxis) {
       html += `<ul class="dash-dom">${top.map((j) => `<li><button type="button" class="dash-link" data-idx="${j}">#${j}</button> ${fv(D.cols[st.x][j], mx.unit)}, ${fv(D.cols[st.y][j], my.unit)}</li>`).join('')}</ul><p class="dash-note">Largest gains first (sum of axis improvements over each axis range).</p>`;
     }
-    html += `<table class="dash-metrics"><caption class="sr-only">Metrics of cell ${i}</caption><tbody>`;
-    for (const m of D.metrics) {
-      const v = D.cols[m.key][i];
-      html += `<tr class="${failed.has(m.key) ? 'is-fail' : ''}"><th scope="row">${lab(m)}</th><td>${fv(v, m.unit)}</td><td>${kindTag(m)}</td><td>${failed.has(m.key) ? 'outside range' : ''}</td></tr>`;
-    }
-    html += `</tbody></table>`;
     if (D.id === 'hw') {
       html += `<p class="dash-sub dash-bars-title">Latency relative to each device's median (${S.hide ? 'connected cells' : 'all cells'}); tick = median</p><div class="dash-bars">`;
       for (const dv of D.devices) {
@@ -801,6 +915,12 @@
       }
       html += `</div>`;
     }
+    html += `<table class="dash-metrics"><caption class="sr-only">Metrics of cell ${i}</caption><tbody>`;
+    for (const m of D.metrics) {
+      const v = D.cols[m.key][i];
+      html += `<tr class="${failed.has(m.key) ? 'is-fail' : ''}"><th scope="row" title="${m.kind}">${lab(m)}</th><td>${fv(v, m.unit)}</td><td>${failed.has(m.key) ? 'outside' : ''}</td></tr>`;
+    }
+    html += `</tbody></table><p class="dash-note">Kinds: ${[...new Set(D.metrics.map((m) => m.kind))].join(', ')}; hover a metric name for its kind.</p>`;
     body.innerHTML = html;
   }
 
@@ -815,11 +935,11 @@
     let s = `${head} ${int(f)} of ${int(total)} ${unit} meet the budget${narrowedKeys().length ? '' : ' (no constraint set)'}. `;
     if (!f) s += 'No candidate meets the budget.';
     else if (st.x === st.y) s += 'X and Y are the same metric, so there is no trade-off to compare. Pick two different axes.';
-    else s += `Pareto set on ${mx.label} (${mx.better === 'min' ? 'lower' : 'higher'} is better) and ${my.label} (${my.better === 'min' ? 'lower' : 'higher'} is better): ${int(V.pareto.length)} ${unit}.`;
+    else s += `Pareto front on ${mx.label} (${mx.better === 'min' ? 'lower' : 'higher'} is better) and ${my.label} (${my.better === 'min' ? 'lower' : 'higher'} is better): ${int(V.pareto.length)} ${unit}.`;
     if (V.undrawn > 0) s += ` ${int(V.undrawn)} lack a value on an axis and are not drawn.`;
     if (st.sel >= 0) {
       const i = st.sel;
-      const stt = V.status[i] === 2 ? 'on the Pareto set' : V.status[i] === 1 ? 'meets the budget' : 'outside the budget';
+      const stt = V.status[i] === 2 ? 'on the Pareto front' : V.status[i] === 1 ? 'meets the budget' : 'outside the budget';
       s += ` Selected: #${i}, ${fv(D.cols[st.x][i], mx.unit)}, ${fv(D.cols[st.y][i], my.unit)}, ${stt}.`;
     }
     clearTimeout(readoutTimer);
@@ -873,7 +993,7 @@
   function refresh() {
     const t0 = performance.now();
     compute();
-    updateBadge(); renderMain(); renderMini(); renderRows(); renderDetail(); renderReadout();
+    updateBadge(); renderMain(); renderMini(); renderRows(); renderKeys(); renderDetail(); renderReadout();
     window.DASH_PERF = {computeMs: +V.ms.toFixed(1), totalMs: +(performance.now() - t0).toFixed(1)};
     if (userTouched) { clearTimeout(saveTimer); saveTimer = setTimeout(saveHash, 200); }
   }
@@ -932,7 +1052,7 @@
       syncControls(); buildRows(); schedule();
       return;
     }
-    const l = e.target.closest('.dash-link');
+    const l = e.target.closest('[data-idx]');
     if (l) select(+l.dataset.idx);
   });
   function followDevice(prev) {
@@ -944,7 +1064,7 @@
     S.dev = e.target.value;
     if (S.dev2 === S.dev) S.dev2 = hwDs.devices.find((x) => x.key !== S.dev).key;
     followDevice(prev);
-    syncControls(); schedule();
+    syncControls(); openDeviceGroup(); schedule();
   });
   $('dashDev2').addEventListener('change', (e) => {
     S.dev2 = e.target.value;
@@ -953,7 +1073,7 @@
       S.dev = hwDs.devices.find((x) => x.key !== S.dev2).key;
       followDevice(prev);
     }
-    syncControls(); schedule();
+    syncControls(); openDeviceGroup(); schedule();
   });
   $('dashHide').addEventListener('change', (e) => {
     S.hide = e.target.checked;
@@ -982,7 +1102,18 @@
     if (location.hash === lastHash) return;
     if (loadHash()) { syncControls(); buildRows(); refresh(); }
   });
-  window.matchMedia('(max-width: 620px)').addEventListener('change', () => { if (V) { renderMain(); renderMini(); } });
+
+  // The constraint panel is always open next to the plot on a wide dashboard and a closed, collapsible
+  // <details> on a narrow one. The threshold matches the 900px container query in dashboard.css.
+  const consEl = $('dashCons');
+  let wide = null;
+  consEl.addEventListener('toggle', () => { if (wide && !consEl.open) consEl.open = true; });
+  new ResizeObserver((entries) => {
+    const box = entries[0].contentBoxSize;
+    const w = box ? (box[0] || box).inlineSize : entries[0].contentRect.width;
+    const isWide = w >= 900;
+    if (isWide !== wide) { wide = isWide; consEl.open = isWide; }
+  }).observe(panel);
 
   /* ---------- init ---------- */
   const fromHash = loadHash();
