@@ -2,6 +2,17 @@
 
 https://hardware-aware-neural-network-trade-off-analysis-dashboard-esw.streamlit.app/
 
+## Browser dashboard with real data
+
+A static version of the constraint and Pareto logic runs on the portfolio site: https://jkhlim125.github.io/project-tool.html#dashboard
+
+- **Data:** the 15,625 NAS-Bench-201 cells on CIFAR-10 with their hardware cost on six devices from [HW-NAS-Bench](https://github.com/RICE-EIC/HW-NAS-Bench) (MIT), and CIFAR-10 test accuracy from the [NASLib](https://github.com/automl/NASLib) copy of NAS-Bench-201. A second dataset holds 38 completed runs from my UROP1100 LUT-network sweep.
+- **Measured vs estimated:** Edge GPU, Raspberry Pi 4, Edge TPU and Pixel 3 values are measurements by the HW-NAS-Bench authors; ASIC (Eyeriss) and FPGA (ZC706) values are their estimates. UROP slice and pin reductions come from the training script's packing model, not FPGA synthesis.
+- **Same answers as Python:** `data_prep/parity_check.py` runs the browser's Pareto function and `analysis_engine.compute_pareto_frontier` on the same inputs (random, constrained, missing-value and tie-heavy subsets, and the UROP runs) and requires identical sets.
+- **Rebuilding the data:** see `data_prep/README.md`.
+
+References: Li et al., *HW-NAS-Bench: Hardware-Aware Neural Architecture Search Benchmark*, ICLR 2021. Dong and Yang, *NAS-Bench-201: Extending the Scope of Reproducible Neural Architecture Search*, ICLR 2020.
+
 ## Overview
 
 This project is a **constraint-aware decision analytics system** for evaluating hardware design trade-offs.
@@ -170,6 +181,9 @@ sample_data/            # synthetic, illustrative
   ├── sample_experiments.json
   └── sample_rtl_results.csv
 results/                # UI / output screenshots
+tests/                  # pytest: Pareto with missing values, ties, baseline detection, empty feasible sets, app smoke test
+data_prep/              # build dashboard data from HW-NAS-Bench, NAS-Bench-201 and UROP runs; browser/Python parity check
+.github/workflows/      # CI running pytest
 ```
 
 ## Run locally
@@ -177,6 +191,10 @@ results/                # UI / output screenshots
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
+
+# tests
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 Technical Highlights
 	•	Constraint-based filtering with explicit rejection tracking
