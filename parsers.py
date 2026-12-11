@@ -273,6 +273,26 @@ def parse_generic_tradeoff_csv(path_or_bytes: Union[str, Path, bytes]) -> Tuple[
     return out, warnings
 
 
+def _detect_baseline(exp: Dict[str, Any], cfg: Dict[str, Any], source_log: str, pack_ratio: float, global_sparsity: float) -> bool:
+    """
+    Baseline means "no packing AND no pruning".
+
+    Order of evidence:
+      1. An explicit `is_baseline` flag on the experiment or its configuration wins.
+      2. A source log name containing "baseline".
+      3. pack_ratio == 0 AND global_sparsity == 0. If either value is missing the
+         run is NOT inferred to be a baseline (a pruning-only run has pack_ratio 0).
+    """
+    for holder in (cfg, exp):
+        if isinstance(holder, dict) and holder.get("is_baseline") is not None:
+            return bool(holder["is_baseline"])
+    if "baseline" in source_log.lower():
+        return True
+    return bool(
+        np.isfinite(pack_ratio) and np.isfinite(global_sparsity) and pack_ratio == 0.0 and global_sparsity == 0.0
+    )
+
+
 def parse_json_experiment_log(path_or_bytes: Union[str, Path, bytes]) -> Tuple[pd.DataFrame, list[str]]:
     """
     Parse the existing experiment JSON format used by the current project.
@@ -312,7 +332,7 @@ def parse_json_experiment_log(path_or_bytes: Union[str, Path, bytes]) -> Tuple[p
         global_sparsity = safe_float(cfg.get("global_sparsity"))
         source_log = str(exp.get("source_log", "") or "")
 
-        is_baseline = ("baseline" in source_log.lower()) or (np.isfinite(pack_ratio) and pack_ratio == 0.0)
+        is_baseline = _detect_baseline(exp, cfg, source_log, pack_ratio, global_sparsity)
 
         # Accuracy in existing dashboard is stored as percent.
         max_acc = safe_float(max_info.get("max_test_accuracy_percent") if isinstance(max_info, dict) else np.nan)
