@@ -1,6 +1,6 @@
 # Hardware Decision Analytics Tool
 
-https://hardware-aware-neural-network-trade-off-analysis-dashboard-esw.streamlit.app/
+https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/
 
 ## Browser dashboard with real data
 
@@ -10,6 +10,8 @@ A static version of the constraint and Pareto logic runs on the portfolio site: 
 - **Measured vs estimated:** Edge GPU, Raspberry Pi 4, Edge TPU and Pixel 3 values are measurements by the HW-NAS-Bench authors; ASIC (Eyeriss) and FPGA (ZC706) values are their estimates. UROP slice and pin reductions come from the training script's packing model, not FPGA synthesis.
 - **Same answers as Python:** `data_prep/parity_check.py` runs the browser's Pareto function and `analysis_engine.compute_pareto_frontier` on the same inputs (random, constrained, missing-value and tie-heavy subsets, and the UROP runs) and requires identical sets.
 - **Rebuilding the data:** see `data_prep/README.md`.
+
+The standalone dashboard page also loads your own CSV in the browser (the "Your CSV" tab): pick the numeric columns, say whether higher or lower is better, and it draws the same constraint sliders, Pareto front and dominance views. The file is read locally and nothing is uploaded. An example file is at `docs/examples/sample_tradeoff.csv`. The Streamlit app (`app.py`) remains for local use: `streamlit run app.py`.
 
 References: Li et al., *HW-NAS-Bench: Hardware-Aware Neural Architecture Search Benchmark*, ICLR 2021. Dong and Yang, *NAS-Bench-201: Extending the Scope of Reproducible Neural Architecture Search*, ICLR 2020.
 
