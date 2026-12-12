@@ -1,158 +1,29 @@
 # Hardware Decision Analytics Tool
 
-https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/
+**Dashboard:** https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/
 
-## Browser dashboard with real data
+A constraint-first tool for choosing between hardware design candidates. It removes every candidate that breaks a hard budget (accuracy, latency, resources), then shows which of the remaining candidates no other candidate beats on two chosen objectives (the Pareto front), and why a given candidate is or is not on it.
 
-A static version of the constraint and Pareto logic runs on the portfolio site: https://jkhlim125.github.io/project-tool.html#dashboard
+The repository has two parts:
 
-- **Data:** the 15,625 NAS-Bench-201 cells on CIFAR-10 with their hardware cost on six devices from [HW-NAS-Bench](https://github.com/RICE-EIC/HW-NAS-Bench) (MIT), and CIFAR-10 test accuracy from the [NASLib](https://github.com/automl/NASLib) copy of NAS-Bench-201. A second dataset holds 38 completed runs from my UROP1100 LUT-network sweep.
-- **Measured vs estimated:** Edge GPU, Raspberry Pi 4, Edge TPU and Pixel 3 values are measurements by the HW-NAS-Bench authors; ASIC (Eyeriss) and FPGA (ZC706) values are their estimates. UROP slice and pin reductions come from the training script's packing model, not FPGA synthesis.
-- **Same answers as Python:** `data_prep/parity_check.py` runs the browser's Pareto function and `analysis_engine.compute_pareto_frontier` on the same inputs (random, constrained, missing-value and tie-heavy subsets, and the UROP runs) and requires identical sets.
-- **Rebuilding the data:** see `data_prep/README.md`.
+- a **browser dashboard** (`docs/`) that runs the constraint and Pareto steps on public benchmark data, on my UROP1100 runs, or on a CSV you load;
+- a **Python engine** (`analysis_engine.py`, `recommendation.py`, `parsers.py`) with tests, which the dashboard is checked against, plus a Streamlit front end (`app.py`) for local use.
 
-The standalone dashboard page also loads your own CSV in the browser (the "Your CSV" tab): pick the numeric columns, say whether higher or lower is better, and it draws the same constraint sliders, Pareto front and dominance views. The file is read locally and nothing is uploaded. An example file is at `docs/examples/sample_tradeoff.csv`. The Streamlit app (`app.py`) remains for local use: `streamlit run app.py`.
+## Dashboard
+
+Three datasets:
+
+- **NAS-Bench-201 × HW-NAS-Bench:** 15,625 network cells on CIFAR-10 with latency and energy on six devices from [HW-NAS-Bench](https://github.com/RICE-EIC/HW-NAS-Bench) (MIT), and CIFAR-10 test accuracy from the [NASLib](https://github.com/automl/NASLib) copy of NAS-Bench-201. Edge GPU, Raspberry Pi 4, Edge TPU and Pixel 3 values were measured by the HW-NAS-Bench authors; ASIC (Eyeriss) and FPGA (ZC706) values are their estimates. 341 cells have no path to the output and are hidden by default; Edge TPU latency is missing for 4,699 cells.
+- **UROP1100 LUT sweep:** 38 completed runs over packing ratio and pruning sparsity. Slice and pin reductions come from the training script's packing model, not FPGA synthesis.
+- **Your CSV:** pick the numeric columns and whether higher or lower is better; the file is read in the browser and nothing is uploaded or stored. Example: `docs/examples/sample_tradeoff.csv`.
+
+For each dataset the dashboard shows constraint sliders, the Pareto front on the chosen axes, the candidates that dominate a selected one, and how the front on one metric sits on another (for HW-NAS-Bench: whether the best cells on one device are also the best on another). The address bar keeps the view, so a link reproduces it.
+
+Example from the HW-NAS-Bench data: of the 12 cells on the FPGA latency–accuracy front, only 1 is also on the Edge GPU front. This repeats the HW-NAS-Bench finding that the best design depends on the device; FPGA values are estimates.
+
+**Checks.** `data_prep/parity_check.py` runs the dashboard's Pareto function and `analysis_engine.compute_pareto_frontier` on the same inputs (random, constrained, missing-value and tie-heavy subsets, all 15,284 connected cells, and the UROP runs) and requires identical sets. Rebuilding the data from the original files is described in `data_prep/README.md`.
 
 References: Li et al., *HW-NAS-Bench: Hardware-Aware Neural Architecture Search Benchmark*, ICLR 2021. Dong and Yang, *NAS-Bench-201: Extending the Scope of Reproducible Neural Architecture Search*, ICLR 2020.
-
-## Overview
-
-This project is a **constraint-aware decision analytics system** for evaluating hardware design trade-offs.
-
-Rather than acting as a generic dashboard, the tool is designed to reflect how real engineering decisions are made:
-
-- Designs must satisfy **hard constraints** before comparison  
-- Trade-offs must be evaluated across **multiple conflicting objectives**  
-- Final decisions should be **explainable and robust to changing priorities**
-
-The system transforms heterogeneous inputs (experiment logs, structured trade-off tables, and RTL-derived results) into a unified decision pipeline that produces:
-
-- Feasible vs rejected design candidates (with explicit reasons)
-- Pareto-optimal configurations
-- Interpretable recommendations
-- Sensitivity-aware decision boundaries
-
----
-
-## Motivation
-
-In hardware and systems design, selecting a configuration is not a simple optimization problem.
-
-A design may:
-- Achieve higher accuracy but violate latency constraints  
-- Reduce resource usage but degrade performance  
-- Perform differently depending on changing priorities  
-
-Most tools either:
-- Focus on visualization, or  
-- Apply fixed scoring without explaining trade-offs  
-
-This project addresses that gap by building a **constraint-first decision system** that prioritizes:
-
-- Explicit feasibility filtering  
-- Multi-objective trade-off analysis  
-- Explainable recommendation logic  
-
----
-
-## System Design
-
-The application follows a structured decision pipeline:
-
-1. **Data ingestion and normalization**
-   - Supports CSV, JSON, and RTL-derived inputs
-   - Converts all inputs into a unified candidate schema
-   - `pack_ratio` (a run setting, 0 = no packing) and `packing_efficiency` (an outcome: successful packs / attempted packs) are separate columns
-
-2. **Constraint filtering**
-   - Applies hard engineering constraints (e.g., latency, accuracy)
-   - Splits candidates into feasible and rejected sets
-   - Tracks rejection reasons explicitly
-
-3. **Pareto frontier analysis**
-   - Identifies non-dominated configurations
-   - Handles partial data without failure
-   - Highlights trade-offs across objectives
-
-4. **Recommendation layer**
-   - Selects configurations based on decision modes:
-     - Accuracy-focused
-     - Latency-focused
-     - Efficiency-focused
-     - Balanced
-   - Provides **explicit trade-off explanations**
-
-5. **Sensitivity analysis**
-   - Evaluates how decisions change with weight adjustments
-   - Identifies **decision boundaries** between configurations
-
----
-
-## Key Features
-
-### Constraint-First Decision Flow
-
-Unlike typical dashboards, this system enforces feasibility before optimization:
-
-- Infeasible designs are removed early
-- Each rejection is traceable to specific constraints
-
----
-
-### Multi-Source Data Integration
-
-The tool supports multiple input formats:
-
-- Structured trade-off tables (`CSV`)
-- Experiment logs (`JSON`)
-- RTL simulation outputs (`CSV`)
-
-All inputs are normalized into a unified representation, enabling consistent comparison.
-
----
-
-### Robust Pareto Analysis
-
-- Works with incomplete or partial data  
-- Avoids failure when some metrics are missing  
-- Marks Pareto-optimal candidates directly in the dataset  
-
----
-
-### Explainable Recommendations
-
-Each recommendation includes:
-
-- Why the configuration was selected  
-- What trade-offs were made  
-- How it compares to alternative candidates  
-
-This shifts the system from **result reporting → decision explanation**
-
----
-
-### Sensitivity-Aware Decision Making
-
-The system can:
-
-- Sweep decision weights  
-- Track configuration changes  
-- Identify transition points where optimal choices shift  
-
-This provides insight into **decision robustness**, not just static results.
-
----
-
-## Example Workflow
-
-1. Load candidate data (e.g., pruning experiments or RTL results)  
-2. Apply constraints (e.g., latency ≤ 1500 cycles, accuracy ≥ 90%)  
-3. Inspect feasible candidates and rejection reasons  
-4. Analyze Pareto-optimal configurations  
-5. Select a recommendation mode  
-6. Evaluate sensitivity to changing priorities  
-
----
 
 ## Screenshots
 
@@ -172,25 +43,31 @@ Browser dashboard (https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/
 
 Screenshots of the local Streamlit app (`streamlit run app.py`) on the bundled sample data are in `results/`.
 
-> **Note on data.** The bundled `sample_data/` is synthetic and illustrative — it exercises the
-> decision pipeline (feasibility → Pareto → recommendation → sensitivity), it is not a research
-> result. Point the tool at your own experiment / RTL outputs for real analysis.
+## Python engine
+
+The engine works on a table of candidates and runs in four steps:
+
+1. **Read and normalise** CSV trade-off tables, JSON experiment logs and RTL simulation CSVs into one candidate schema (`parsers.py`). `pack_ratio` (a run setting, 0 = no packing) and `packing_efficiency` (successful packs / attempted packs) are separate columns.
+2. **Filter by constraints**, keeping the reason each rejected candidate failed.
+3. **Find the Pareto front** over any set of objectives. Candidates missing an objective value are left out of the front and flagged; ties are kept; ordering is deterministic.
+4. **Recommend** a feasible candidate by accuracy, latency, efficiency or a weighted balance, with a written trade-off, and sweep one weight to show where the recommendation changes (`recommendation.py`, `analysis_engine.py`).
+
+The recommendation modes and the weight sweep are available only in the Streamlit app, not in the dashboard.
+
+Tests (`tests/`, 44 cases, run in CI) cover missing values in the Pareto step, ties, baseline detection, empty feasible sets, the balanced weights and an app smoke test. The bundled `sample_data/` is synthetic and only exercises the pipeline. Screenshots of the Streamlit app on that data are in `results/`.
 
 ## Project Structure
 
 ```text
-app.py                  # Streamlit UI (decision flow)
-analysis_engine.py      # Constraints, Pareto, scoring
-parsers.py              # Data ingestion and normalization
-recommendation.py       # Recommendation logic + explanations
-requirements.txt
-sample_data/            # synthetic, illustrative
-  ├── sample_tradeoff.csv
-  ├── sample_experiments.json
-  └── sample_rtl_results.csv
-results/                # UI / output screenshots
-tests/                  # pytest: Pareto with missing values, ties, baseline detection, empty feasible sets, app smoke test
-data_prep/              # build dashboard data from HW-NAS-Bench, NAS-Bench-201 and UROP runs; browser/Python parity check
+docs/                   # browser dashboard (GitHub Pages): dashboard.js, data/, examples/, screenshots/
+data_prep/              # build dashboard data, browser/Python parity check, copy to the portfolio site
+analysis_engine.py      # constraints, Pareto, scoring, weight sweep
+recommendation.py       # recommendation modes and explanations
+parsers.py              # input detection and normalisation
+app.py                  # Streamlit front end (local)
+sample_data/            # synthetic sample inputs
+tests/                  # pytest
+results/                # Streamlit app screenshots
 .github/workflows/      # CI running pytest
 ```
 
@@ -204,28 +81,5 @@ streamlit run app.py
 pip install -r requirements-dev.txt
 python -m pytest
 ```
-Technical Highlights
-	•	Constraint-based filtering with explicit rejection tracking
-	•	Generic Pareto frontier computation across arbitrary objectives
-	•	Robust handling of missing or partial data
-	•	Modular pipeline separating parsing, analysis, and recommendation
-	•	Interactive UI designed for decision workflows rather than visualization
 
-⸻
-
-Takeaways
-
-This project demonstrates how raw engineering data can be transformed into a structured decision-making system.
-
-Key focus areas:
-	•	Turning data into actionable decisions
-	•	Making trade-offs explicit and explainable
-	•	Designing systems that remain robust under incomplete information
-
-⸻
-
-Future Work
-	•	Integrate predictive modeling for missing metrics (e.g., accuracy estimation)
-	•	Extend to larger-scale design space exploration
-	•	Connect directly with hardware synthesis or training pipelines
-	•	Add automated trade-off reporting for design documentation
+The dashboard is static: open `docs/index.html`, or serve `docs/` with any web server (needed for the "Try the example file" button).

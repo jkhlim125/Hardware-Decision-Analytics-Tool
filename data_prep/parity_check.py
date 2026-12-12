@@ -51,6 +51,7 @@ def main():
     cases.append(("random 600 all rows incl. missing, edgetpu vs acc", rng.sample(range(n), 600), "edgetpu_latency", "min", "acc", "max"))
     cases.append(("random 600 connected, eyeriss latency vs energy (ties)", rng.sample(conn, 600), "eyeriss_latency", "min", "eyeriss_energy", "min"))
     cases.append(("random 600 incl. disconnected, raspi4 vs acc", rng.sample(range(n), 600), "raspi4_latency", "min", "acc", "max"))
+    cases.append((f"all {len(conn)} connected, fpga vs acc", conn, "fpga_latency", "min", "acc", "max"))
 
     ucols = {k: [r.get(k) for r in ur["rows"]] for k in ["acc", "slice_reduction", "pin_reduction"]}
     uidx = list(range(len(ur["rows"])))
