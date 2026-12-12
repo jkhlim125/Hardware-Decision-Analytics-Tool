@@ -156,15 +156,21 @@ This provides insight into **decision robustness**, not just static results.
 
 ## Screenshots
 
-Shown on the bundled sample data.
+Browser dashboard (https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/).
 
-| Decision flow | Pareto frontier |
-|---|---|
-| ![UI](results/ui.png) | ![Pareto](results/pareto.png) |
+**HW-NAS-Bench, Edge GPU budget, one cell selected.** Accuracy ≥ 86.2% leaves 12,849 cells and 18 on the Edge GPU front; only 4 of those 18 are also on the Raspberry Pi 4 front.
 
-| Recommendation | Sensitivity |
-|---|---|
-| ![Recommendation](results/recommendation.png) | ![Sensitivity](results/sensibility.png) |
+![Dashboard on HW-NAS-Bench](docs/screenshots/dash-hwnas.jpg)
+
+**UROP1100 sweep.** 38 completed runs, 17 on the slice-reduction / accuracy front.
+
+![Dashboard on the UROP1100 sweep](docs/screenshots/dash-urop.jpg)
+
+**Your CSV.** The bundled sample file loaded in the browser.
+
+![Dashboard with an uploaded CSV](docs/screenshots/dash-csv-result.jpg)
+
+Screenshots of the local Streamlit app (`streamlit run app.py`) on the bundled sample data are in `results/`.
 
 > **Note on data.** The bundled `sample_data/` is synthetic and illustrative — it exercises the
 > decision pipeline (feasibility → Pareto → recommendation → sensitivity), it is not a research
