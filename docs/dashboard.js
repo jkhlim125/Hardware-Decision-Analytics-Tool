@@ -178,6 +178,216 @@
 /* ------------------------------------------------------------------------------------------------
  * Dashboard UI. Runs only in a browser page that contains #dashFig and the two data files.
  * ---------------------------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------------------------------------
+ * DASH_UPLOAD: pure helpers behind the "Your CSV" tab (no DOM access; loadable in node).
+ *
+ * parseCSV(text, {delimiter?, maxRows?}) -> {delimiter, header, rows, tooManyRows, unterminatedQuote}
+ *   Header row first; comma, semicolon or tab (detected from the file unless given); quoted fields with
+ *   embedded delimiters, newlines and "" escapes; CRLF, LF or CR line ends; a leading BOM is dropped; blank
+ *   lines and lines with only empty cells are skipped. Every cell is a string. More than maxRows data rows
+ *   sets tooManyRows and stops parsing.
+ * parseNumber(str, decimalComma) -> finite number or null (empty, missing token or not a number).
+ * analyze(parsed) -> {error} or {columns, headers, rows, nRows, delimiter, warnings}; a column is numeric when
+ *   at least 80% of its non-empty cells are numbers (NA, N/A, NaN, null, -, ? count as empty).
+ * defaultConfig(analysis), buildDataset(analysis, config) -> {error} or {n, cols, metrics, names, hasName,
+ *   defX, defY}. cols[key] holds numbers or null, key is "c" + column index.
+ * ---------------------------------------------------------------------------------------------- */
+(function (root) {
+  'use strict';
+  const MAX_ROWS = 50000, MAX_BYTES = 20 * 1024 * 1024;
+  const MISSING_TOKEN = /^(?:na|n\/a|nan|null|none|nil|-|--|\?)$/i;
+  const NUM = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%?$/;
+  const NUM_COMMA = /^[+-]?\d+,\d+(?:[eE][+-]?\d+)?%?$/;
+
+  // Split text into records of string cells with delimiter code D. Stops once `limit` records exist.
+  function parseRecords(text, D, limit) {
+    const NL = 10, CR = 13, Q = 34;
+    const n = text.length;
+    const records = [];
+    let row = [], i = 0, unterminated = false;
+    const finish = () => {
+      let blank = true;
+      for (let k = 0; k < row.length; k++) if (row[k] !== '' && row[k].trim() !== '') { blank = false; break; }
+      if (!blank) records.push(row);
+      row = [];
+    };
+    while (i < n && records.length < limit) {
+      let val;
+      if (text.charCodeAt(i) === Q) {
+        let j = i + 1, out = '', seg = j;
+        for (;;) {
+          const q = text.indexOf('"', j);
+          if (q < 0) { out += text.slice(seg); j = n; unterminated = true; break; }
+          if (text.charCodeAt(q + 1) === Q) { out += text.slice(seg, q + 1); j = q + 2; seg = j; continue; }
+          out += text.slice(seg, q); j = q + 1; break;
+        }
+        let k = j;
+        while (k < n) { const c = text.charCodeAt(k); if (c === D || c === NL || c === CR) break; k++; }
+        val = k > j ? out + text.slice(j, k) : out;
+        i = k;
+      } else {
+        let k = i;
+        while (k < n) { const c = text.charCodeAt(k); if (c === D || c === NL || c === CR) break; k++; }
+        val = text.slice(i, k);
+        i = k;
+      }
+      row.push(val);
+      if (i >= n) { finish(); break; }
+      const c = text.charCodeAt(i);
+      if (c === D) { i++; if (i >= n) { row.push(''); finish(); } continue; }
+      i += (c === CR && text.charCodeAt(i + 1) === NL) ? 2 : 1;
+      finish();
+    }
+    return {records, unterminated};
+  }
+
+  function detectDelimiter(text) {
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    const sample = text.length > 200000 ? text.slice(0, 200000) : text;
+    let best = ',', bestScore = -1;
+    for (const d of [',', ';', '\t']) {
+      const recs = parseRecords(sample, d.charCodeAt(0), 25).records;
+      if (!recs.length || recs[0].length < 2) continue;
+      const w = recs[0].length;
+      let ok = 0;
+      for (const r of recs) if (r.length === w) ok++;
+      const score = ok / recs.length * 1000 + w;
+      if (score > bestScore) { bestScore = score; best = d; }
+    }
+    return best;
+  }
+
+  function parseCSV(text, opts) {
+    opts = opts || {};
+    text = String(text);
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    const delimiter = opts.delimiter || detectDelimiter(text);
+    const maxRows = opts.maxRows || MAX_ROWS;
+    const {records, unterminated} = parseRecords(text, delimiter.charCodeAt(0), maxRows + 2);
+    const header = records.length ? records[0].map((s) => s.trim()) : null;
+    return {
+      delimiter, header, rows: records.slice(1, maxRows + 1),
+      tooManyRows: records.length > maxRows + 1, unterminatedQuote: unterminated,
+    };
+  }
+
+  function parseNumber(s, decimalComma) {
+    let t = String(s).trim();
+    if (!t) return null;
+    if (!NUM.test(t)) {
+      if (decimalComma && NUM_COMMA.test(t)) t = t.replace(',', '.');
+      else return null;
+    }
+    if (t.charCodeAt(t.length - 1) === 37) t = t.slice(0, -1);
+    const v = Number(t);
+    return Number.isFinite(v) ? v : null;
+  }
+
+  // Direction guess from a column name. Drop, loss and error columns are lower-is-better even when the
+  // name also contains "acc" (accuracy_drop).
+  function guessBetter(name) {
+    const s = name.toLowerCase();
+    if (/drop|loss|error|\berr\b/.test(s)) return 'min';
+    if (/acc|reduction|throughput|score|efficiency|speedup|fps/.test(s)) return 'max';
+    return 'min';
+  }
+
+  function normalizeHeader(header) {
+    const seen = new Map();
+    return header.map((h, j) => {
+      let name = h || `Column ${j + 1}`;
+      const k = (seen.get(name) || 0) + 1;
+      seen.set(name, k);
+      return k > 1 ? `${name} (${k})` : name;
+    });
+  }
+
+  function analyze(parsed) {
+    if (!parsed || !parsed.header) return {error: 'The file is empty.'};
+    const headers = normalizeHeader(parsed.header);
+    const m = headers.length, rows = parsed.rows, n = rows.length;
+    if (n < 2) return {error: `The file has ${n} data row${n === 1 ? '' : 's'} below the header. At least 2 rows are needed to compare designs.`};
+    const decimalComma = parsed.delimiter === ';';
+    let ragged = 0;
+    for (const r of rows) if (r.length !== m) ragged++;
+    const columns = [];
+    let badCells = 0;
+    for (let j = 0; j < m; j++) {
+      const vals = new Array(n);
+      let nNum = 0, nBad = 0, nBlank = 0, min = Infinity, max = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const raw = rows[i][j];
+        const t = raw === undefined ? '' : raw.trim();
+        if (t === '' || MISSING_TOKEN.test(t)) { nBlank++; vals[i] = null; continue; }
+        const v = parseNumber(t, decimalComma);
+        if (v === null) { nBad++; vals[i] = null; continue; }
+        nNum++; vals[i] = v;
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      const numeric = nNum >= 1 && nNum / (nNum + nBad) >= 0.8;
+      if (numeric) badCells += nBad;
+      columns.push({index: j, name: headers[j], numeric, nNum, nBad, nBlank, min: numeric ? min : null, max: numeric ? max : null, values: numeric ? vals : null, better: guessBetter(headers[j])});
+    }
+    const numCols = columns.filter((c) => c.numeric);
+    if (numCols.length === 0) return {error: 'No numeric columns found. Every column looks like text. Metrics need numbers, for example accuracy or latency, one value per row.'};
+    if (numCols.length === 1) return {error: `Only one numeric column found (${numCols[0].name}). At least two are needed to compare designs.`};
+    const warnings = [];
+    if (parsed.unterminatedQuote) warnings.push('A quoted field was never closed; the text after it was read as one cell.');
+    if (ragged) warnings.push(`${ragged} row${ragged === 1 ? ' has' : 's have'} a different number of cells than the header; missing cells are read as empty and extra cells are ignored.`);
+    if (badCells) warnings.push(`${badCells} non-numeric cell${badCells === 1 ? '' : 's'} in numeric columns will be treated as missing.`);
+    return {columns, headers, rows, nRows: n, delimiter: parsed.delimiter, warnings};
+  }
+
+  function defaultConfig(an) {
+    const cfg = {nameCol: -1, inc: {}, better: {}, unit: {}};
+    for (const c of an.columns) {
+      if (!c.numeric) { if (cfg.nameCol < 0) cfg.nameCol = c.index; continue; }
+      cfg.inc[c.index] = true; cfg.better[c.index] = c.better; cfg.unit[c.index] = '';
+    }
+    return cfg;
+  }
+
+  function corr(a, b) {
+    let n = 0, sa = 0, sb = 0;
+    for (let i = 0; i < a.length; i++) if (a[i] !== null && b[i] !== null) { n++; sa += a[i]; sb += b[i]; }
+    if (n < 3) return 0;
+    const ma = sa / n, mb = sb / n;
+    let saa = 0, sbb = 0, sab = 0;
+    for (let i = 0; i < a.length; i++) if (a[i] !== null && b[i] !== null) { const da = a[i] - ma, db = b[i] - mb; saa += da * da; sbb += db * db; sab += da * db; }
+    return saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : 0;
+  }
+
+  function buildDataset(an, cfg) {
+    const chosen = an.columns.filter((c) => c.numeric && cfg.inc[c.index]);
+    if (chosen.length < 2) return {error: 'Include at least two numeric columns. Each one becomes a metric you can constrain and plot.'};
+    const cols = {}, metrics = [];
+    for (const c of chosen) {
+      const key = 'c' + c.index;
+      cols[key] = c.values;
+      metrics.push({key, label: c.name, unit: (cfg.unit[c.index] || '').trim(), better: cfg.better[c.index] === 'max' ? 'max' : 'min', kind: 'your data', source: 'column in your file'});
+    }
+    // Default axes: y is the first higher-is-better metric, x the first lower-is-better metric that does not
+    // simply mirror y (accuracy_drop next to accuracy). With only one direction present, the first two metrics.
+    const hi = metrics.find((m) => m.better === 'max');
+    const lows = metrics.filter((m) => m.better === 'min');
+    let defX, defY;
+    if (hi && lows.length) {
+      defY = hi.key;
+      const indep = lows.find((m) => Math.abs(corr(cols[m.key], cols[hi.key])) < 0.999);
+      defX = (indep || lows[0]).key;
+    } else { defX = metrics[0].key; defY = metrics[1].key; }
+    const names = new Array(an.nRows);
+    for (let i = 0; i < an.nRows; i++) {
+      const v = cfg.nameCol >= 0 ? an.rows[i][cfg.nameCol] : '';
+      names[i] = v === undefined ? '' : v.trim();
+    }
+    return {n: an.nRows, cols, metrics, names, hasName: cfg.nameCol >= 0, defX, defY};
+  }
+
+  root.DASH_UPLOAD = {parseCSV, detectDelimiter, parseNumber, guessBetter, analyze, defaultConfig, buildDataset, corr, MAX_ROWS, MAX_BYTES};
+})(typeof window !== 'undefined' ? window : globalThis);
+
 (() => {
   if (typeof document === 'undefined') return;
   const CORE = window.DASH_CORE;
@@ -202,6 +412,8 @@
     if (html !== undefined) node.innerHTML = html;
     return node;
   }
+  const ESC = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
   const nf0 = new Intl.NumberFormat('en-US', {maximumFractionDigits: 0});
   const int = (v) => nf0.format(v);
   function fmt(v) {
@@ -228,6 +440,9 @@
   const HW = window.HWNAS_CIFAR10, UR = window.UROP_CIFAR10;
   const root = document.getElementById('dashFig');
   if (!root || !HW || !UR) return;
+  // The "Your CSV" tab exists only where the page opts in; the portfolio embed gets a link instead.
+  const UPLOAD = root.dataset.upload === 'on' && !!window.DASH_UPLOAD;
+  const FULL_URL = 'https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/';
 
   const OP_SHORT = ['none', 'skip', '1×1', '3×3', 'pool'];
 
@@ -250,22 +465,30 @@
     for (const m of UR.meta.metrics) cols[m.key] = UR.rows.map((r) => (r[m.key] === undefined ? null : r[m.key]));
     return {id: 'urop', n, cols, metrics: withStats(UR.meta.metrics, cols, n), rows: UR.rows, name: 'UROP1100 LUT sweep'};
   })();
-  const DS = {hw: hwDs, urop: urDs};
-  for (const d of Object.values(DS)) {
+  const DS = {hw: hwDs, urop: urDs}; // DS.csv is added when the user's file is turned into a dataset
+  const indexMetrics = (d) => {
     d.byKey = Object.assign(Object.create(null), Object.fromEntries(d.metrics.map((m) => [m.key, m])));
     d.visCache = {};
-  }
+  };
+  for (const d of Object.values(DS)) indexMetrics(d);
   const devByKey = Object.assign(Object.create(null), Object.fromEntries(hwDs.devices.map((d) => [d.key, d])));
 
   /* ---------- state ---------- */
   const defaults = (id) => {
     if (id === 'hw') return {x: 'fpga_latency', y: 'acc', c: Object.create(null), sel: -1};
+    if (id === 'csv') return {x: DS.csv ? DS.csv.defX : null, y: DS.csv ? DS.csv.defY : null, m2: null, c: Object.create(null), sel: -1};
     return {x: 'slice_reduction', y: 'acc', c: Object.create(null), sel: -1};
   };
-  const store = {hw: defaults('hw'), urop: defaults('urop')};
+  const store = {hw: defaults('hw'), urop: defaults('urop'), csv: defaults('csv')};
   const S = {d: 'hw', dev: 'fpga', dev2: 'edgegpu', hide: true};
   const cur = () => store[S.d];
   const ds = () => DS[S.d];
+  // Upload state: phase is 'prompt' (nothing loaded), 'setup' (file parsed, choosing columns) or 'result'.
+  const CSV = {phase: 'prompt', fileName: '', analysis: null, cfg: null, err: '', pendingHash: null};
+  const csvReady = () => S.d !== 'csv' || (CSV.phase === 'result' && !!DS.csv);
+  const nameOf = (i) => { const D = DS.csv; return (D.names[i] || `Row ${i + 1}`); };
+  // Plain-text name of a candidate in the current dataset.
+  const idLabel = (i) => (S.d === 'csv' ? nameOf(i) : `#${i}`);
 
   function posToValue(m, t) {
     if (t <= 0) return m.min;
@@ -294,14 +517,31 @@
       <div class="dash-tabs" role="group" aria-label="Dataset">
         <button type="button" data-ds="hw" aria-pressed="true">NAS-Bench-201 × HW-NAS-Bench</button>
         <button type="button" data-ds="urop" aria-pressed="false">UROP1100 LUT sweep</button>
+        ${UPLOAD ? '<button type="button" data-ds="csv" aria-pressed="false">Your CSV</button>' : ''}
       </div>
       <label class="dash-dev dash-hwonly" for="dashDev">Device <select id="dashDev"></select></label>
     </div>
     <p class="sr-only" id="dashReadout" role="status" aria-live="polite"></p>
-    <div class="dash-grid">
+    ${UPLOAD ? `
+    <p class="dash-err" id="dashErr" role="alert" hidden></p>
+    <section class="dash-up" id="dashUp" aria-labelledby="dashUpTitle" hidden>
+      <div class="dash-upbox" id="dashPrompt">
+        <h4 id="dashUpTitle">Load your own data</h4>
+        <p class="dash-uptext">Choose a CSV file with one row per design and one column per metric, or drop it anywhere on this panel. The first row is the header; comma, semicolon and tab separators work.</p>
+        <div class="dash-uprow">
+          <input type="file" id="dashFile" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" aria-label="Choose a CSV file">
+          <button type="button" class="fig-btn" id="dashExample">Try the example file</button>
+        </div>
+        <p class="dash-note" id="dashPrivacy">Read in your browser; nothing is uploaded or stored.</p>
+        <p class="dash-note" id="dashUpStatus" role="status" hidden></p>
+      </div>
+      <div class="dash-setup" id="dashSetup" hidden></div>
+    </section>
+    <div class="dash-csvbar" id="dashCsvBar" hidden></div>` : ''}
+    <div class="dash-grid" id="dashGrid">
       <details class="dash-cons" id="dashCons" open>
         <summary><span class="dash-cons-title">Constraints<span id="dashNarrowed"></span></span><span class="dash-count" id="dashCount"></span></summary>
-        <p class="dash-note">A narrowed range also drops cells that have no value for that metric; a range at its full extent drops nothing.</p>
+        <p class="dash-note" id="dashConsNote">A narrowed range also drops cells that have no value for that metric; a range at its full extent drops nothing.</p>
         <div id="dashRows"></div>
         <div class="dash-cons-foot">
           <label class="dash-hwonly dash-check" for="dashHide"><input type="checkbox" id="dashHide" checked> Hide disconnected cells</label>
@@ -336,20 +576,22 @@
         <div class="dash-step">
           <button type="button" class="fig-btn" id="dashPrev" aria-label="Previous Pareto cell">&larr;</button>
           <button type="button" class="fig-btn" id="dashNext" aria-label="Next Pareto cell">&rarr;</button>
-          <label for="dashIdx">Index <input type="number" id="dashIdx" min="0" step="1"></label>
+          <label for="dashIdx"><span id="dashIdxName">Index</span> <input type="number" id="dashIdx" min="0" step="1"></label>
           <button type="button" class="fig-btn" id="dashClear" hidden>Clear</button>
         </div>
         <div id="dashDetail" class="dash-detail"></div>
       </section>
-      <section class="dash-cmp dash-hwonly" aria-labelledby="dashCmpTitle">
+      <section class="dash-cmp" id="dashCmp" aria-labelledby="dashCmpTitle">
         <div class="dash-bhead"><h4 id="dashCmpTitle">Device comparison</h4>
-          <label class="dash-cmp-sel" for="dashDev2">Compare with <select id="dashDev2"></select></label></div>
+          <label class="dash-cmp-sel dash-hwonly" for="dashDev2">Compare with <select id="dashDev2"></select></label>
+          <label class="dash-cmp-sel dash-csvonly" for="dashCmpM" hidden>Compare with <select id="dashCmpM"></select></label></div>
         <p class="dash-cmpline" id="dashMiniNote"></p>
         <div class="dash-plot dash-mini" id="dashMini"></div>
         <p class="dash-legend" id="dashMiniLegend" aria-hidden="true"></p>
         <p class="dash-note" id="dashMiniFoot"></p>
       </section>
-    </div>`;
+    </div>
+    ${UPLOAD ? '' : `<p class="dash-note dash-embedlink"><a href="${FULL_URL}" target="_blank" rel="noopener">Use your own data &rarr; full-screen version</a></p>`}`;
   const $ = (id) => document.getElementById(id);
   const readout = $('dashReadout');
 
@@ -533,7 +775,7 @@
     tip: (i) => tipHtml(i, 'main'),
     onPick: (i) => select(i, true),
     onStep: (d) => stepPareto(d),
-    rerender: () => { if (V) renderMain(); },
+    rerender: () => { if (viewLive()) renderMain(); },
   });
   const mini = new Scatter($('dashMini'), {
     height: () => plotH($('dashMini'), 320, 280),
@@ -541,11 +783,13 @@
     pal: PAL_CMP,
     tip: (i) => tipHtml(i, 'mini'),
     onPick: (i) => select(i, true),
-    rerender: () => { if (V) renderMini(); },
+    rerender: () => { if (viewLive()) renderMini(); },
   });
 
   /* ---------- computed view ---------- */
-  let V = null; // {vis, feasVis, status, pareto, excl, cons, undrawn, cmp, ms}
+  let V = null; // {dsid, vis, feasVis, status, pareto, excl, cons, undrawn, cmp, ms}
+  // True while V describes the dataset that is on screen (V goes stale for a moment on a tab switch).
+  const viewLive = () => !!V && csvReady() && V.dsid === S.d;
   function visibleFor(D) {
     const key = D.id === 'hw' ? (S.hide ? 'conn' : 'all') : 'all';
     if (D.visCache[key]) return D.visCache[key];
@@ -584,6 +828,25 @@
     return {dx, dy, yk, frontA, frontB, status, both, sameAsMain: frontA === par};
   }
 
+  // "Your CSV" comparison (three or more metrics): the front on the main x and y, drawn on the second metric
+  // against the main x, and how many of those rows are also on the front of the second metric against y.
+  function compareCsv(D, st, feasVis, par) {
+    if (D.metrics.length < 3 || st.x === st.y) return null;
+    if (!st.m2 || !D.byKey[st.m2] || st.m2 === st.x || st.m2 === st.y) {
+      // First other metric that is not a near-copy of y (accuracy_drop next to accuracy), else the first other one.
+      const others = D.metrics.filter((m) => m.key !== st.x && m.key !== st.y);
+      st.m2 = (others.find((m) => Math.abs(window.DASH_UPLOAD.corr(D.cols[m.key], D.cols[st.y])) < 0.999) || others[0]).key;
+    }
+    const mm = D.byKey[st.m2], my = D.byKey[st.y];
+    const frontB = CORE.pareto(feasVis, D.cols, st.m2, mm.better, st.y, my.better);
+    const onB = new Set(frontB);
+    const status = new Uint8Array(D.n);
+    for (const i of feasVis) status[i] = 1;
+    for (const i of par) status[i] = 2;
+    const both = par.reduce((c, i) => c + (onB.has(i) ? 1 : 0), 0);
+    return {m2: st.m2, frontA: par, frontB, status, both};
+  }
+
   function compute() {
     const t0 = performance.now();
     const D = ds(), st = cur();
@@ -603,8 +866,8 @@
     if (st.sel >= 0 && !vis.mask[st.sel]) st.sel = -1;
     let undrawn = 0;
     for (const i of feasVis) if (D.cols[st.x][i] === null || D.cols[st.y][i] === null) undrawn++;
-    const cmp = D.id === 'hw' ? compareFronts(D, st, feasVis, par) : null;
-    V = {vis, feasVis, status, pareto: par, excl, cons, undrawn, cmp, ms: performance.now() - t0};
+    const cmp = D.id === 'hw' ? compareFronts(D, st, feasVis, par) : D.id === 'csv' ? compareCsv(D, st, feasVis, par) : null;
+    V = {dsid: S.d, vis, feasVis, status, pareto: par, excl, cons, undrawn, cmp, ms: performance.now() - t0};
   }
 
   /* ---------- tooltips ---------- */
@@ -615,7 +878,11 @@
   function tipHtml(i, which) {
     const D = ds(), st = cur();
     let tag, a, b;
-    if (which === 'mini') {
+    if (which === 'mini' && D.id === 'csv') {
+      const mx = D.byKey[st.x], mm = D.byKey[V.cmp.m2], s = V.cmp.status[i];
+      tag = s === 2 ? 'on the Pareto front' : s === 1 ? 'meets constraints' : 'outside constraints';
+      a = [lab(mx), D.cols[st.x][i], mx.unit]; b = [lab(mm), D.cols[mm.key][i], mm.unit];
+    } else if (which === 'mini') {
       const dx = V.cmp.dx, dy = V.cmp.dy, s = V.cmp.status[i];
       tag = s === 2 ? `on the ${dx.label} front` : s === 1 ? 'meets constraints' : 'outside constraints';
       a = [dx.label + ' latency' + est(dx.kind), D.cols[dx.latency][i], 'ms']; b = [dy.label + ' latency' + est(dy.kind), D.cols[dy.latency][i], 'ms'];
@@ -625,8 +892,8 @@
       const mx = D.byKey[st.x], my = D.byKey[st.y];
       a = [lab(mx), D.cols[st.x][i], mx.unit]; b = [lab(my), D.cols[st.y][i], my.unit];
     }
-    const id = D.id === 'hw' ? `Cell #${i} (${HW.arch[i]})` : `Sweep #${i} (pack ${D.rows[i].pack_ratio}, sparsity ${D.rows[i].global_sparsity})`;
-    return `<b>${id}</b><br>${a[0]}: ${fv(a[1], a[2])}<br>${b[0]}: ${fv(b[1], b[2])}<br><span style="opacity:.8">${tag}</span>`;
+    const id = D.id === 'hw' ? `Cell #${i} (${HW.arch[i]})` : D.id === 'csv' ? esc(nameOf(i)) : `Sweep #${i} (pack ${D.rows[i].pack_ratio}, sparsity ${D.rows[i].global_sparsity})`;
+    return `<b>${id}</b><br>${esc(a[0])}: ${esc(fv(a[1], a[2]))}<br>${esc(b[0])}: ${esc(fv(b[1], b[2]))}<br><span style="opacity:.8">${tag}</span>`;
   }
 
   /* ---------- rendering ---------- */
@@ -637,7 +904,8 @@
     const narrow = $('dashMain').clientWidth < 480;
     const xl = narrow ? metricLabel(mx) : `${metricLabel(mx)}, ${hint(mx)}`;
     const yl = narrow ? metricLabel(my) : `${metricLabel(my)}, ${hint(my)}`;
-    $('dashScatterTitle').textContent = S.d === 'hw' ? `Accuracy and cost across ${int(V.vis.idx.length)} cells` : 'Accuracy and resources across LUT-network sweeps';
+    $('dashScatterTitle').textContent = S.d === 'hw' ? `Accuracy and cost across ${int(V.vis.idx.length)} cells`
+      : S.d === 'csv' ? `${lab(my)} against ${lab(mx)} across ${int(V.vis.idx.length)} rows` : 'Accuracy and resources across LUT-network sweeps';
     const missing = V.vis.idx.reduce((c, i) => c + (D.cols[st.x][i] === null || D.cols[st.y][i] === null ? 1 : 0), 0);
     main.render({
       xs: D.cols[st.x], ys: D.cols[st.y], idx: V.vis.idx, vmask: V.vis.mask, status: V.status, pareto: V.pareto, sel: st.sel,
@@ -648,8 +916,35 @@
     un.hidden = !(V.undrawn > 0);
     if (V.undrawn > 0) un.textContent = `${int(V.undrawn)} of the candidates that meet the budget have no value on one of the axes and are not drawn.`;
   }
+  function renderMiniCsv() {
+    const D = ds(), st = cur();
+    const {m2, frontA, frontB, status, both} = V.cmp;
+    const mx = D.byKey[st.x], my = D.byKey[st.y], mm = D.byKey[m2];
+    const nA = frontA.length, f = V.feasVis.length;
+    $('dashCmpTitle').textContent = !f ? `Where do the front rows sit on ${lab(mm)}?` : `Where ${nA === 1 ? 'does the 1 row' : `do the ${int(nA)} rows`} on the front sit on ${lab(mm)}?`;
+    mini.render({
+      xs: D.cols[st.x], ys: D.cols[m2], idx: V.vis.idx, vmask: V.vis.mask, status, pareto: frontA, sel: st.sel, line: false,
+      xLabel: metricLabel(mx), yLabel: metricLabel(mm),
+      aria: `Scatter plot of ${lab(mm)} against ${lab(mx)}. Dark points are the ${int(nA)} rows on the front of ${lab(my)} against ${lab(mx)}.`,
+    });
+    const line = $('dashMiniNote');
+    if (!f) line.textContent = 'No row meets the budget, so there are no fronts to compare.';
+    else if (!nA) line.textContent = `No row has a value for both ${lab(mx)} and ${lab(my)}, so there is no front to compare.`;
+    else line.innerHTML = `<b>${int(both)} of ${int(nA)}</b> ${nA === 1 ? 'is' : 'are'} also on the front of ${esc(lab(mm))} against ${esc(lab(my))} (over the ${int(f)} rows that meet the budget).`;
+    $('dashMiniLegend').innerHTML = `<span><i class="sw sw-front"></i>Front of ${esc(lab(my))} against ${esc(lab(mx))} (${int(nA)})</span><span><i class="sw sw-grey"></i>Other rows that meet the budget</span><span><i class="sw sw-pale"></i>Outside constraints</span><span><i class="sw sw-sel"></i>Selected</span>`;
+    const miss = frontA.filter((i) => D.cols[m2][i] === null).length;
+    $('dashMiniFoot').textContent = (miss ? `${int(miss)} of the ${int(nA)} have no ${lab(mm)} value and are not drawn. ` : '') + 'The two fronts are computed separately; the second one is not shown on this plot.';
+  }
+  function syncCmpOptions() {
+    const D = ds(), st = cur();
+    if (D.id !== 'csv') return;
+    $('dashCmpM').innerHTML = D.metrics.filter((m) => m.key !== st.x && m.key !== st.y).map((m) => `<option value="${m.key}">${esc(metricLabel(m))}</option>`).join('');
+    if (st.m2) $('dashCmpM').value = st.m2;
+  }
   function renderMini() {
-    if (S.d !== 'hw') return;
+    $('dashCmp').hidden = !V.cmp;
+    if (!V.cmp) return;
+    if (S.d === 'csv') { syncCmpOptions(); renderMiniCsv(); return; }
     const D = ds(), st = cur();
     const {dx, dy, yk, frontA, frontB, status, both, sameAsMain} = V.cmp;
     const my = D.byKey[yk];
@@ -694,12 +989,12 @@
     const row = h('div', {class: 'dash-crow'});
     const tag = tagKind ? `<span class="${(m.kind === 'estimated' || m.kind === 'model-computed') ? 'dash-kind is-est' : 'dash-kind'}" title="${m.source}">${m.kind}</span>` : '';
     row.innerHTML = `
-      <div class="dash-chead"><span class="dash-cname" title="${m.source}">${name}${m.unit ? ` <span class="dash-unit">(${m.unit})</span>` : ''}</span>${tag}</div>
+      <div class="dash-chead"><span class="dash-cname" title="${esc(m.source)}">${esc(name)}${m.unit ? ` <span class="dash-unit">(${esc(m.unit)})</span>` : ''}</span>${tag}</div>
       <div class="dash-range">
         <output class="dash-lo"></output>
         <div class="dash-dual"><div class="dash-track"></div><div class="dash-fill"></div>
-          <input type="range" min="0" max="${STEPS}" step="1" value="${pos[0]}" aria-label="${m.label} minimum">
-          <input type="range" min="0" max="${STEPS}" step="1" value="${pos[1]}" aria-label="${m.label} maximum"></div>
+          <input type="range" min="0" max="${STEPS}" step="1" value="${pos[0]}" aria-label="${esc(m.label)} minimum">
+          <input type="range" min="0" max="${STEPS}" step="1" value="${pos[1]}" aria-label="${esc(m.label)} maximum"></div>
         <output class="dash-hi"></output>
       </div>
       <div class="dash-cex"></div>`;
@@ -720,12 +1015,14 @@
     return ref;
   }
   function buildRows() {
-    const D = ds();
     const host = $('dashRows');
     host.replaceChildren();
     rowRefs = {}; groupRefs = [];
+    if (!csvReady()) return;
+    const D = ds();
     const {general, groups} = groupMetrics(D);
-    for (const m of general) { const ref = makeRow(m, m.label, true); host.append(ref.row); paintRow(ref); }
+    // Every metric of an uploaded file has the kind "your data", shown once in the badge above the plot.
+    for (const m of general) { const ref = makeRow(m, m.label, D.id !== 'csv'); host.append(ref.row); paintRow(ref); }
     if (groups.length) host.append(h('p', {class: 'dash-gcap'}, 'Per device'));
     for (const g of groups) {
       const det = h('details', {class: 'dash-group'});
@@ -780,7 +1077,7 @@
   /* ---------- key numbers ---------- */
   function renderKeys() {
     const D = ds(), st = cur();
-    const unit = D.id === 'hw' ? 'cells' : 'sweep runs';
+    const unit = D.id === 'hw' ? 'cells' : D.id === 'csv' ? 'rows' : 'sweep runs';
     const total = V.vis.idx.length, f = V.feasVis.length;
     $('dashK1').textContent = int(f);
     $('dashK1l').textContent = `meet the budget, of ${int(total)} ${unit}`;
@@ -788,8 +1085,8 @@
     $('dashK2').textContent = f && !degenerate ? int(V.pareto.length) : '–';
     $('dashK2l').textContent = degenerate ? 'pick two different axes' : 'on the Pareto front';
     const sel = st.sel;
-    $('dashK3').textContent = sel >= 0 ? `#${sel}` : '–';
-    $('dashK3l').textContent = sel >= 0 ? `selected, ${V.status[sel] === 2 ? 'on the front' : V.status[sel] === 1 ? 'meets the budget' : 'outside the budget'}` : 'nothing selected';
+    $('dashK3').textContent = sel >= 0 ? (D.id === 'csv' ? `#${sel + 1}` : `#${sel}`) : '–';
+    $('dashK3l').textContent = sel >= 0 ? `${D.id === 'csv' ? nameOf(sel) + ': ' : 'selected, '}${V.status[sel] === 2 ? 'on the front' : V.status[sel] === 1 ? 'meets the budget' : 'outside the budget'}` : 'nothing selected';
     $('dashKeys').classList.toggle('has-sel', sel >= 0);
   }
 
@@ -860,30 +1157,33 @@
   function paretoList() {
     const D = ds(), st = cur();
     const mx = D.byKey[st.x], my = D.byKey[st.y];
-    if (!V.feasVis.length) return `<p class="dash-note">No candidate meets the budget. Widen a range in the constraints.</p>`;
+    const csv = D.id === 'csv';
+    if (!V.feasVis.length) return `<p class="dash-note">No ${csv ? 'row' : 'candidate'} meets the budget. Widen a range in the constraints.</p>`;
     if (st.x === st.y) return `<p class="dash-note">X and Y are the same metric, so there is no trade-off to compare. Pick two different axes.</p>`;
-    if (!V.pareto.length) return `<p class="dash-note">No candidate that meets the budget has a value on both axes.</p>`;
+    if (!V.pareto.length) return `<p class="dash-note">No ${csv ? 'row' : 'candidate'} that meets the budget has a value on both axes.</p>`;
     const MAXROWS = 300;
-    const rows = V.pareto.slice(0, MAXROWS).map((i) => `<button type="button" class="dash-prow" data-idx="${i}" aria-label="Select #${i}: ${fv(D.cols[st.x][i], mx.unit)}, ${fv(D.cols[st.y][i], my.unit)}"><span>#${i}</span><span>${fmt(D.cols[st.x][i])}</span><span>${fmt(D.cols[st.y][i])}</span></button>`).join('');
+    const rows = V.pareto.slice(0, MAXROWS).map((i) => `<button type="button" class="dash-prow" data-idx="${i}" aria-label="${esc(`Select ${idLabel(i)}: ${fv(D.cols[st.x][i], mx.unit)}, ${fv(D.cols[st.y][i], my.unit)}`)}"><span title="${esc(idLabel(i))}">${esc(idLabel(i))}</span><span>${fmt(D.cols[st.x][i])}</span><span>${fmt(D.cols[st.y][i])}</span></button>`).join('');
     const more = V.pareto.length > MAXROWS ? `<p class="dash-note">${int(V.pareto.length - MAXROWS)} more not listed.</p>` : '';
-    return `<p class="dash-note">The cells nothing else beats on both axes. Click a row, or a point in a plot, to open it.</p>
-      <div class="dash-phead"><span>Cell</span><span>${metricLabel(mx)}</span><span>${metricLabel(my)}</span></div>
-      <div class="dash-plist">${rows}</div>${more}`;
+    return `<p class="dash-note">The ${csv ? 'rows' : 'cells'} nothing else beats on both axes. Click a row, or a point in a plot, to open it.</p>
+      <div class="dash-phead${csv ? ' has-name' : ''}"><span>${csv ? 'Row' : 'Cell'}</span><span>${esc(metricLabel(mx))}</span><span>${esc(metricLabel(my))}</span></div>
+      <div class="dash-plist${csv ? ' has-name' : ''}">${rows}</div>${more}`;
   }
 
   function renderDetail() {
     const D = ds(), st = cur();
     const i = st.sel;
     const body = $('dashDetail');
-    $('dashIdx').max = D.n - 1;
-    $('dashIdx').value = i >= 0 ? i : '';
+    const off = D.id === 'csv' ? 1 : 0;
+    $('dashIdxName').textContent = D.id === 'csv' ? 'Row' : 'Index';
+    $('dashIdx').min = off; $('dashIdx').max = D.n - 1 + off;
+    $('dashIdx').value = i >= 0 ? i + off : '';
     $('dashClear').hidden = i < 0;
     if (i < 0) {
       $('dashDetTitle').textContent = `Pareto front${V.feasVis.length && st.x !== st.y ? ` (${int(V.pareto.length)})` : ''}`;
       body.innerHTML = paretoList();
       return;
     }
-    $('dashDetTitle').textContent = D.id === 'hw' ? `Cell #${i}` : `Sweep #${i}`;
+    $('dashDetTitle').textContent = D.id === 'hw' ? `Cell #${i}` : D.id === 'csv' ? nameOf(i) : `Sweep #${i}`;
     const failed = new Set(CORE.failedKeys(D.cols, i, V.cons));
     const mx = D.byKey[st.x], my = D.byKey[st.y];
     const onPareto = V.status[i] === 2;
@@ -892,17 +1192,19 @@
     let html = '';
     if (D.id === 'hw') {
       html += `<div class="dash-top-cell">${cellSvg(HW.arch[i])}<div><p class="dash-sub">arch code ${HW.arch[i]}${HW.connected[i] ? '' : '<br><span class="dash-warn">disconnected: output unreachable, accuracy at chance</span>'}</p></div></div>`;
+    } else if (D.id === 'csv') {
+      html += `<p class="dash-sub">Row ${int(i + 1)} of ${int(D.n)} in ${esc(CSV.fileName)}</p>`;
     } else {
       const r = D.rows[i];
       html += `<p class="dash-sub">pack ratio ${r.pack_ratio}, global sparsity ${r.global_sparsity}<br>${r.source_log}, lines ${r.lines[0]}–${r.lines[1]}</p>`;
       html += `<div class="dash-spark-wrap"><p class="dash-sub">Logged test accuracy</p>${sparkline(r)}</div>`;
     }
-    html += `<p class="dash-verdict">${failed.size ? `Fails ${failed.size} constraint${failed.size > 1 ? 's' : ''}: ${[...failed].map((k) => D.byKey[k].label).join(', ')}.` : narrowedKeys().length ? 'Meets every constraint.' : 'No constraint is set.'}</p>`;
+    html += `<p class="dash-verdict">${failed.size ? `Fails ${failed.size} constraint${failed.size > 1 ? 's' : ''}: ${[...failed].map((k) => esc(D.byKey[k].label)).join(', ')}.` : narrowedKeys().length ? 'Meets every constraint.' : 'No constraint is set.'}</p>`;
     if (missingAxis) html += `<p class="dash-verdict">Has no value on one of the current axes, so dominance is not defined.</p>`;
     else if (st.x === st.y) html += `<p class="dash-verdict">X and Y are the same metric, so there is no trade-off to compare. Pick two different axes to see dominance.</p>`;
-    else html += `<p class="dash-verdict">${onPareto ? 'On the Pareto front. ' : ''}${int(dom.length)} feasible candidate${dom.length === 1 ? '' : 's'} dominate${dom.length === 1 ? 's' : ''} it on ${lab(mx)} and ${lab(my)}.</p>`;
+    else html += `<p class="dash-verdict">${onPareto ? 'On the Pareto front. ' : ''}${int(dom.length)} feasible candidate${dom.length === 1 ? '' : 's'} dominate${dom.length === 1 ? 's' : ''} it on ${esc(lab(mx))} and ${esc(lab(my))}.</p>`;
     if (top.length && st.x !== st.y && !missingAxis) {
-      html += `<ul class="dash-dom">${top.map((j) => `<li><button type="button" class="dash-link" data-idx="${j}">#${j}</button> ${fv(D.cols[st.x][j], mx.unit)}, ${fv(D.cols[st.y][j], my.unit)}</li>`).join('')}</ul><p class="dash-note">Largest gains first (sum of axis improvements over each axis range).</p>`;
+      html += `<ul class="dash-dom">${top.map((j) => `<li><button type="button" class="dash-link" data-idx="${j}">${esc(idLabel(j))}</button> ${esc(fv(D.cols[st.x][j], mx.unit))}, ${esc(fv(D.cols[st.y][j], my.unit))}</li>`).join('')}</ul><p class="dash-note">Largest gains first (sum of axis improvements over each axis range).</p>`;
     }
     if (D.id === 'hw') {
       html += `<p class="dash-sub dash-bars-title">Latency relative to each device's median (${S.hide ? 'connected cells' : 'all cells'}); tick = median</p><div class="dash-bars">`;
@@ -915,12 +1217,24 @@
       }
       html += `</div>`;
     }
-    html += `<table class="dash-metrics"><caption class="sr-only">Metrics of cell ${i}</caption><tbody>`;
-    for (const m of D.metrics) {
-      const v = D.cols[m.key][i];
-      html += `<tr class="${failed.has(m.key) ? 'is-fail' : ''}"><th scope="row" title="${m.kind}">${lab(m)}</th><td>${fv(v, m.unit)}</td><td>${failed.has(m.key) ? 'outside' : ''}</td></tr>`;
+    if (D.id === 'csv') {
+      // Every column of the file as it was written, so text columns and unused numbers stay visible.
+      html += `<table class="dash-metrics"><caption class="sr-only">All columns of row ${i + 1}</caption><tbody>`;
+      CSV.analysis.headers.forEach((hd, j) => {
+        const raw = D.raw[i][j];
+        const key = 'c' + j, isMetric = !!D.byKey[key];
+        const shown = raw === undefined || raw.trim() === '' ? '<span class="dash-faint">no value</span>' : esc(raw);
+        html += `<tr class="${failed.has(key) ? 'is-fail' : ''}"><th scope="row" title="${isMetric ? 'metric' : 'not used as a metric'}">${esc(hd)}</th><td class="dash-cell-raw">${shown}${isMetric && D.byKey[key].unit && raw ? ' ' + esc(D.byKey[key].unit) : ''}</td><td>${failed.has(key) ? 'outside' : ''}</td></tr>`;
+      });
+      html += `</tbody></table>`;
+    } else {
+      html += `<table class="dash-metrics"><caption class="sr-only">Metrics of cell ${i}</caption><tbody>`;
+      for (const m of D.metrics) {
+        const v = D.cols[m.key][i];
+        html += `<tr class="${failed.has(m.key) ? 'is-fail' : ''}"><th scope="row" title="${m.kind}">${lab(m)}</th><td>${fv(v, m.unit)}</td><td>${failed.has(m.key) ? 'outside' : ''}</td></tr>`;
+      }
+      html += `</tbody></table><p class="dash-note">Kinds: ${[...new Set(D.metrics.map((m) => m.kind))].join(', ')}; hover a metric name for its kind.</p>`;
     }
-    html += `</tbody></table><p class="dash-note">Kinds: ${[...new Set(D.metrics.map((m) => m.kind))].join(', ')}; hover a metric name for its kind.</p>`;
     body.innerHTML = html;
   }
 
@@ -929,9 +1243,10 @@
     const mx = D.byKey[st.x], my = D.byKey[st.y];
     const ax = (tag, m) => `${tag}: ${m.label}, ${m.kind}`;
     let head = `${ax('x', mx)}; ${ax('y', my)}.`;
-    if (D.id !== 'hw') head = `UROP1100 LUT sweep, resource metrics are model-computed, not synthesized. ${head}`;
+    if (D.id === 'urop') head = `UROP1100 LUT sweep, resource metrics are model-computed, not synthesized. ${head}`;
+    if (D.id === 'csv') head = `Your CSV, ${CSV.fileName}. ${head}`;
     const total = V.vis.idx.length, f = V.feasVis.length;
-    const unit = D.id === 'hw' ? 'cells' : 'sweep runs';
+    const unit = D.id === 'hw' ? 'cells' : D.id === 'csv' ? 'rows' : 'sweep runs';
     let s = `${head} ${int(f)} of ${int(total)} ${unit} meet the budget${narrowedKeys().length ? '' : ' (no constraint set)'}. `;
     if (!f) s += 'No candidate meets the budget.';
     else if (st.x === st.y) s += 'X and Y are the same metric, so there is no trade-off to compare. Pick two different axes.';
@@ -940,7 +1255,7 @@
     if (st.sel >= 0) {
       const i = st.sel;
       const stt = V.status[i] === 2 ? 'on the Pareto front' : V.status[i] === 1 ? 'meets the budget' : 'outside the budget';
-      s += ` Selected: #${i}, ${fv(D.cols[st.x][i], mx.unit)}, ${fv(D.cols[st.y][i], my.unit)}, ${stt}.`;
+      s += ` Selected: ${idLabel(i)}, ${fv(D.cols[st.x][i], mx.unit)}, ${fv(D.cols[st.y][i], my.unit)}, ${stt}.`;
     }
     clearTimeout(readoutTimer);
     readoutTimer = setTimeout(() => { readout.textContent = s; }, 250);
@@ -948,12 +1263,30 @@
   }
   let readoutTimer = 0;
 
+  // Which of the three areas is on screen: the dashboard grid, or (Your CSV tab, nothing built yet) the
+  // upload prompt / column setup.
+  function applyVisibility() {
+    const ready = csvReady();
+    $('dashGrid').hidden = !ready;
+    if (!UPLOAD) return;
+    const csv = S.d === 'csv';
+    $('dashUp').hidden = !(csv && !ready);
+    $('dashCsvBar').hidden = !(csv && ready);
+    $('dashPrompt').hidden = CSV.phase !== 'prompt';
+    $('dashSetup').hidden = CSV.phase !== 'setup';
+    $('dashErr').textContent = CSV.err;
+    $('dashErr').hidden = !(csv && CSV.err);
+  }
   function syncControls() {
-    const D = ds(), st = cur();
     for (const b of panel.querySelectorAll('[data-ds]')) b.setAttribute('aria-pressed', String(b.dataset.ds === S.d));
     for (const e of panel.querySelectorAll('.dash-hwonly')) e.hidden = S.d !== 'hw';
+    for (const e of panel.querySelectorAll('.dash-csvonly')) e.hidden = S.d !== 'csv';
+    applyVisibility();
+    if (!csvReady()) return;
+    const D = ds(), st = cur();
+    $('dashConsNote').textContent = `A narrowed range also drops ${D.id === 'csv' ? 'rows' : 'cells'} that have no value for that metric; a range at its full extent drops nothing.`;
     $('dashHide').checked = S.hide;
-    const opts = D.metrics.map((m) => `<option value="${m.key}">${metricLabel(m)}</option>`).join('');
+    const opts = D.metrics.map((m) => `<option value="${m.key}">${esc(metricLabel(m))}</option>`).join('');
     $('dashX').innerHTML = opts; $('dashY').innerHTML = opts;
     $('dashX').value = st.x; $('dashY').value = st.y;
     $('dashDev').value = S.dev; $('dashDev2').value = S.dev2;
@@ -965,7 +1298,7 @@
     const isEst = (k) => k === 'estimated' || k === 'model-computed';
     bd.textContent = kx === ky ? kx : `x: ${kx}, y: ${ky}`;
     bd.className = 'dash-kind' + (isEst(kx) || isEst(ky) ? ' is-est' : '');
-    const why = (k) => (k === 'estimated' ? 'estimated by a simulator or HLS model, not measured on hardware'
+    const why = (k) => (k === 'your data' ? 'from the file you loaded, with no claim about how it was measured' : k === 'estimated' ? 'estimated by a simulator or HLS model, not measured on hardware'
       : k === 'model-computed' ? 'computed by the training script packing model, not FPGA synthesis'
         : k === 'measured' ? 'measured on the physical device' : k === 'trained' ? 'from a training run' : 'computed from the architecture');
     bd.title = kx === ky ? `Both axes: ${why(kx)}.` : `X axis: ${why(kx)}. Y axis: ${why(ky)}.`;
@@ -992,9 +1325,14 @@
   }
   function refresh() {
     const t0 = performance.now();
-    compute();
-    updateBadge(); renderMain(); renderMini(); renderRows(); renderKeys(); renderDetail(); renderReadout();
-    window.DASH_PERF = {computeMs: +V.ms.toFixed(1), totalMs: +(performance.now() - t0).toFixed(1)};
+    if (csvReady()) {
+      compute();
+      updateBadge(); renderMain(); renderMini(); renderRows(); renderKeys(); renderDetail(); renderReadout();
+      window.DASH_PERF = {computeMs: +V.ms.toFixed(1), totalMs: +(performance.now() - t0).toFixed(1)};
+    } else {
+      V = null;
+      applyVisibility();
+    }
     if (userTouched) { clearTimeout(saveTimer); saveTimer = setTimeout(saveHash, 200); }
   }
 
@@ -1005,18 +1343,42 @@
     const p = new URLSearchParams();
     p.set('d', S.d);
     if (S.d === 'hw') { p.set('dev', S.dev); p.set('dev2', S.dev2); p.set('hide', S.hide ? '1' : '0'); }
-    p.set('x', st.x); p.set('y', st.y);
-    const cs = Object.entries(st.c).filter(([, [a, b]]) => a > 0 || b < STEPS).map(([k, [a, b]]) => `${k}:${a}-${b}`);
-    if (cs.length) p.set('c', cs.join(','));
-    if (st.sel >= 0) p.set('s', String(st.sel));
+    // The upload tab keeps only axis and constraint choices (never a row or a selection); with no data
+    // loaded the hash only names the tab.
+    if (S.d !== 'csv' || csvReady()) {
+      p.set('x', st.x); p.set('y', st.y);
+      if (S.d === 'csv' && st.m2) p.set('m2', st.m2);
+      const cs = Object.entries(st.c).filter(([, [a, b]]) => a > 0 || b < STEPS).map(([k, [a, b]]) => `${k}:${a}-${b}`);
+      if (cs.length) p.set('c', cs.join(','));
+      if (st.sel >= 0 && S.d !== 'csv') p.set('s', String(st.sel));
+    }
     lastHash = '#' + p.toString().replace(/%3A/g, ':').replace(/%2C/g, ',');
     try { history.replaceState(null, '', location.pathname + location.search + lastHash); } catch (e) { /* e.g. sandboxed frame */ }
+  }
+  function applyCsvHash(p) {
+    const D = DS.csv, st = store.csv;
+    const x = p.get('x'), y = p.get('y'), m2 = p.get('m2');
+    if (x && D.byKey[x]) st.x = x;
+    if (y && D.byKey[y]) st.y = y;
+    if (m2 && D.byKey[m2]) st.m2 = m2;
+    for (const part of (p.get('c') || '').split(',')) {
+      const m = /^([a-z0-9_]+):(\d+)-(\d+)$/.exec(part);
+      if (!m || !D.byKey[m[1]]) continue;
+      const a = Math.min(STEPS, +m[2]), b = Math.min(STEPS, +m[3]);
+      if (a <= b) st.c[m[1]] = [a, b];
+    }
   }
   function loadHash() {
     const raw = location.hash.slice(1);
     if (!raw.includes('=')) return false;
     const p = new URLSearchParams(raw);
     const d = p.get('d');
+    if (d === 'csv' && UPLOAD) {
+      S.d = 'csv';
+      // Axis and constraint choices can only be applied once a file has been loaded again.
+      if (CSV.phase === 'result' && DS.csv) { store.csv = defaults('csv'); applyCsvHash(p); } else CSV.pendingHash = p;
+      return true;
+    }
     if (d !== 'hw' && d !== 'urop') return false;
     S.d = d;
     const D = ds();
@@ -1049,6 +1411,7 @@
     const b = e.target.closest('[data-ds]');
     if (b && b.dataset.ds !== S.d) {
       S.d = b.dataset.ds;
+      V = null;
       syncControls(); buildRows(); schedule();
       return;
     }
@@ -1083,17 +1446,20 @@
   });
   $('dashX').addEventListener('change', (e) => { cur().x = e.target.value; schedule(); });
   $('dashY').addEventListener('change', (e) => { cur().y = e.target.value; schedule(); });
+  $('dashCmpM').addEventListener('change', (e) => { cur().m2 = e.target.value; schedule(); });
   $('dashPrev').addEventListener('click', () => stepPareto(-1));
   $('dashNext').addEventListener('click', () => stepPareto(1));
   $('dashClear').addEventListener('click', () => { cur().sel = -1; schedule(); });
   $('dashIdx').addEventListener('change', (e) => {
     const v = e.target.value;
     if (v === '') { cur().sel = -1; schedule(); return; }
-    const i = Math.round(+v);
+    const off = S.d === 'csv' ? 1 : 0;
+    const i = Math.round(+v) - off;
     if (i >= 0 && i < ds().n && (S.d !== 'hw' || !S.hide || HW.connected[i])) select(i);
-    else e.target.value = cur().sel >= 0 ? cur().sel : '';
+    else e.target.value = cur().sel >= 0 ? cur().sel + off : '';
   });
   $('dashReset').addEventListener('click', () => {
+    if (!csvReady()) return;
     store[S.d] = defaults(S.d);
     if (S.d === 'hw') { S.dev = 'fpga'; S.dev2 = 'edgegpu'; S.hide = true; }
     syncControls(); buildRows(); schedule();
@@ -1114,6 +1480,182 @@
     const isWide = w >= 900;
     if (isWide !== wide) { wide = isWide; consEl.open = isWide; }
   }).observe(panel);
+
+  /* ---------- Your CSV: load, set up columns, build the dataset (standalone page only) ---------- */
+  const U = window.DASH_UPLOAD;
+  const EXAMPLE_URL = 'examples/sample_tradeoff.csv';
+  function setErr(msg) {
+    CSV.err = msg || '';
+    $('dashErr').textContent = CSV.err;
+    $('dashErr').hidden = !(S.d === 'csv' && CSV.err);
+  }
+  function setStatus(msg) {
+    const e = $('dashUpStatus');
+    e.textContent = msg || '';
+    e.hidden = !msg;
+  }
+  function goCsvTab() {
+    if (S.d === 'csv') return;
+    S.d = 'csv'; V = null;
+    syncControls(); buildRows();
+  }
+  function fail(msg) {
+    goCsvTab();
+    setStatus('');
+    setErr(msg);
+    userTouched = true;
+    refresh();
+    $('dashErr').scrollIntoView({block: 'nearest'});
+  }
+  function ingest(text, name) {
+    let parsed, analysis;
+    try {
+      parsed = U.parseCSV(text, {maxRows: U.MAX_ROWS});
+      if (parsed.tooManyRows) return fail(`${name} has more than ${int(U.MAX_ROWS)} rows. The dashboard handles up to ${int(U.MAX_ROWS)} rows and 20 MB; trim the file (for example to the rows you want to compare) and load it again.`);
+      analysis = U.analyze(parsed);
+    } catch (e) {
+      return fail(`${name} could not be parsed (${e && e.message ? e.message : 'unknown error'}). Check that it is a delimited text file with a header row.`);
+    }
+    if (analysis.error) return fail(`${name}: ${analysis.error}`);
+    CSV.fileName = name; CSV.analysis = analysis; CSV.cfg = U.defaultConfig(analysis);
+    CSV.phase = 'setup';
+    DS.csv = null; store.csv = defaults('csv');
+    setStatus(''); setErr('');
+    goCsvTab();
+    renderSetup();
+    userTouched = true;
+    syncControls(); buildRows(); refresh();
+    const t = $('dashSetupTitle');
+    if (t) t.focus();
+  }
+  function loadFile(file) {
+    if (!file) return;
+    if (file.size > U.MAX_BYTES) return fail(`${file.name} is ${(file.size / 1048576).toFixed(1)} MB. The limit is 20 MB; trim the file and load it again.`);
+    goCsvTab();
+    setStatus(`Reading ${file.name}`);
+    const fr = new FileReader();
+    fr.onload = () => setTimeout(() => ingest(String(fr.result), file.name), 0);
+    fr.onerror = () => fail(`${file.name} could not be read.`);
+    fr.readAsText(file);
+  }
+  function loadExample() {
+    goCsvTab();
+    setStatus('Loading the example file');
+    fetch(EXAMPLE_URL).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then((t) => ingest(t, 'sample_tradeoff.csv'))
+      .catch(() => fail('The example file could not be loaded here. A page opened straight from disk (file://) cannot fetch it; use the file picker and choose docs/examples/sample_tradeoff.csv instead.'));
+  }
+
+  function setupHtml() {
+    const an = CSV.analysis, cfg = CSV.cfg;
+    const dl = {',': 'comma', ';': 'semicolon', '\t': 'tab'}[an.delimiter];
+    const numCols = an.columns.filter((c) => c.numeric), textCols = an.columns.filter((c) => !c.numeric);
+    const rows = an.columns.map((c) => {
+      const j = c.index;
+      if (!c.numeric) {
+        return `<div class="dash-colrow is-text"><span class="dash-colname" title="${esc(c.name)}">${esc(c.name)}</span><span class="dash-colmeta">text, not a metric</span></div>`;
+      }
+      const on = cfg.inc[j];
+      const range = `${fmt(c.min)} to ${fmt(c.max)}${c.nBlank + c.nBad ? `, ${int(c.nBlank + c.nBad)} missing` : ''}`;
+      return `<div class="dash-colrow${on ? '' : ' is-off'}">
+        <label class="dash-colname dash-check" title="${esc(c.name)}"><input type="checkbox" data-col="${j}" data-f="inc"${on ? ' checked' : ''}><span>${esc(c.name)}</span></label>
+        <span class="dash-colmeta">numeric, ${range}</span>
+        <select data-col="${j}" data-f="better" aria-label="${esc(c.name)}: which direction is better"${on ? '' : ' disabled'}>
+          <option value="min"${cfg.better[j] === 'min' ? ' selected' : ''}>Lower is better</option>
+          <option value="max"${cfg.better[j] === 'max' ? ' selected' : ''}>Higher is better</option></select>
+        <input type="text" data-col="${j}" data-f="unit" value="${esc(cfg.unit[j])}" placeholder="unit (optional)" aria-label="${esc(c.name)}: unit" maxlength="16"${on ? '' : ' disabled'}>
+      </div>`;
+    }).join('');
+    const nameOpts = `<option value="-1">Row number</option>` + textCols.map((c) => `<option value="${c.index}"${cfg.nameCol === c.index ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+    return `
+      <h4 id="dashSetupTitle" tabindex="-1">Set up the columns</h4>
+      <p class="dash-uptext"><b>${esc(CSV.fileName)}</b>: ${int(an.nRows)} rows, ${int(an.columns.length)} columns (${numCols.length} numeric), ${dl}-separated.</p>
+      ${an.warnings.map((w) => `<p class="dash-note dash-warnline">${esc(w)}</p>`).join('')}
+      <label class="dash-setname" for="dashNameCol">Name column <select id="dashNameCol">${nameOpts}</select></label>
+      <p class="dash-note">Tick the numeric columns to use as metrics. Each gets a constraint slider and can be an axis. Say which direction is better, because the Pareto front depends on it.</p>
+      <div class="dash-cols${an.columns.length > 40 ? ' is-long' : ''}"${an.columns.length > 40 ? ' tabindex="0" role="group" aria-label="Columns"' : ''}>${rows}</div>
+      <p class="dash-err dash-seterr" id="dashSetErr" role="alert" hidden></p>
+      <div class="dash-setfoot">
+        <button type="button" class="fig-btn dash-primary" id="dashShow">Show</button>
+        ${DS.csv ? '<button type="button" class="fig-btn" id="dashSetCancel">Back to the dashboard</button>' : ''}
+        <button type="button" class="fig-btn" id="dashLoadOther">Load another file</button>
+        <span class="dash-note dash-footnote">Read in your browser; nothing is uploaded or stored.</span>
+      </div>`;
+  }
+  function renderSetup() { $('dashSetup').innerHTML = setupHtml(); }
+
+  function renderCsvBar() {
+    const D = DS.csv;
+    $('dashCsvBar').innerHTML = `
+      <div class="dash-csvinfo"><b>${esc(CSV.fileName)}</b><span>${int(D.n)} rows, ${int(D.metrics.length)} metrics${D.hasName ? ', names from ' + esc(CSV.analysis.headers[CSV.cfg.nameCol]) : ''}</span></div>
+      <div class="dash-csvact"><button type="button" class="fig-btn" id="dashBarCols">Change columns</button><button type="button" class="fig-btn" id="dashBarOther">Load another file</button></div>
+      <p class="dash-note dash-csvpriv">Read in your browser; nothing is uploaded or stored.</p>`;
+  }
+
+  function showCsv() {
+    const res = U.buildDataset(CSV.analysis, CSV.cfg);
+    if (res.error) { const e = $('dashSetErr'); e.textContent = res.error; e.hidden = false; return; }
+    const D = {
+      id: 'csv', n: res.n, cols: res.cols, metrics: withStats(res.metrics, res.cols, res.n), names: res.names, hasName: res.hasName,
+      raw: CSV.analysis.rows, defX: res.defX, defY: res.defY, name: CSV.fileName,
+    };
+    indexMetrics(D);
+    DS.csv = D;
+    store.csv = defaults('csv');
+    if (CSV.pendingHash) { applyCsvHash(CSV.pendingHash); CSV.pendingHash = null; }
+    CSV.phase = 'result';
+    setErr('');
+    renderCsvBar();
+    S.d = 'csv'; V = null;
+    syncControls(); buildRows(); schedule();
+  }
+
+  const setupEl = $('dashSetup');
+  if (UPLOAD) {
+    $('dashFile').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; loadFile(f); });
+    $('dashExample').addEventListener('click', loadExample);
+    const pickFile = () => $('dashFile').click();
+    setupEl.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.id === 'dashShow') showCsv();
+      else if (b.id === 'dashLoadOther') pickFile();
+      else if (b.id === 'dashSetCancel') { CSV.phase = 'result'; setErr(''); syncControls(); buildRows(); schedule(); }
+    });
+    const onSetupChange = (e) => {
+      const t = e.target, cfg = CSV.cfg;
+      if (t.id === 'dashNameCol') { cfg.nameCol = +t.value; return; }
+      const j = t.dataset.col, f = t.dataset.f;
+      if (j === undefined) return;
+      if (f === 'inc') {
+        cfg.inc[j] = t.checked;
+        const row = t.closest('.dash-colrow');
+        row.classList.toggle('is-off', !t.checked);
+        for (const c of row.querySelectorAll('select,input[type=text]')) c.disabled = !t.checked;
+        const e2 = $('dashSetErr'); e2.hidden = true;
+      } else if (f === 'better') cfg.better[j] = t.value;
+      else if (f === 'unit') cfg.unit[j] = t.value;
+    };
+    setupEl.addEventListener('change', onSetupChange);
+    setupEl.addEventListener('input', (e) => { if (e.target.dataset.f === 'unit') CSV.cfg.unit[e.target.dataset.col] = e.target.value; });
+    $('dashCsvBar').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.id === 'dashBarOther') pickFile();
+      else if (b.id === 'dashBarCols') { CSV.phase = 'setup'; renderSetup(); setErr(''); syncControls(); buildRows(); schedule(); const t = $('dashSetupTitle'); if (t) t.focus(); }
+    });
+    // Drop a file anywhere on the panel.
+    let drag = 0;
+    const hasFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    panel.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); drag++; panel.classList.add('is-drop'); });
+    panel.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    panel.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; drag = Math.max(0, drag - 1); if (!drag) panel.classList.remove('is-drop'); });
+    panel.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); drag = 0; panel.classList.remove('is-drop');
+      loadFile(e.dataTransfer.files[0]);
+    });
+  }
 
   /* ---------- init ---------- */
   const fromHash = loadHash();

@@ -29,16 +29,17 @@
   <header>
     <p class="context">Hardware Decision Analytics Tool</p>
     <h1>Design-space dashboard</h1>
-    <p class="lede">Pick a device and narrow any range. Designs outside the budget fade in every view, the Pareto front is redrawn, and a design&#8217;s detail shows its structure and its latency on all six devices. Each metric is tagged as measured, estimated, computed or trained. The address bar keeps the view, so a link reproduces it.</p>
+    <p class="lede">Pick a device and narrow any range. Designs outside the budget fade in every view, the Pareto front is redrawn, and a design&#8217;s detail shows its structure and its latency on all six devices. Each metric is tagged as measured, estimated, computed or trained. The address bar keeps the view, so a link reproduces it. The Your CSV tab loads a table of your own designs and draws the same views from it.</p>
   </header>
 
-  <figure class="fig" id="dashFig"><div class="fig-panel"><noscript>This dashboard needs JavaScript.</noscript></div></figure>
+  <figure class="fig" id="dashFig" data-upload="on"><div class="fig-panel"><noscript>This dashboard needs JavaScript.</noscript></div></figure>
 
   <section class="notes" aria-label="Data and limits">
     <div><h2>Hardware cost</h2><p>From HW-NAS-Bench. Edge GPU, Raspberry Pi 4, Edge TPU and Pixel 3 values were measured by its authors; ASIC (Eyeriss) and FPGA (ZC706) values are their estimates.</p></div>
     <div><h2>Accuracy</h2><p>CIFAR-10 test accuracy from the NASLib copy of NAS-Bench-201. It appears to be a single training run, within about 0.1 points of the multi-seed means in the NAS-Bench-201 paper.</p></div>
     <div><h2>Missing and broken cells</h2><p>Edge TPU latency is missing for 4,699 cells. 341 cells have no path to the output; they score 10% and are hidden by default.</p></div>
     <div><h2>UROP1100 runs</h2><p>38 completed runs of a LUT-network sweep. Slice and pin reductions come from the training script&#8217;s packing model, not FPGA synthesis.</p></div>
+    <div><h2>Your CSV</h2><p>Read in your browser with the same constraint and Pareto functions; nothing is uploaded or stored. Up to 50,000 rows and 20 MB. An example file is at <a href="examples/sample_tradeoff.csv">examples/sample_tradeoff.csv</a>.</p></div>
     <div><h2>Checks</h2><p>The Pareto function here returns the same sets as the repository&#8217;s Python engine on random, constrained, missing-value and tie-heavy subsets and on all 15,284 connected cells (<code>data_prep/parity_check.py</code>).</p></div>
   </section>
 
