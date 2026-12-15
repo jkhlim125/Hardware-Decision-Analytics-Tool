@@ -1,77 +1,58 @@
 # Hardware Decision Analytics Tool
 
-**Dashboard:** https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/
+**Portfolio page:** https://jkhlim125.github.io/project-tool.html
 
-A constraint-first tool for choosing between hardware design candidates. It removes every candidate that breaks a hard budget (accuracy, latency, resources), then shows which of the remaining candidates no other candidate beats on two chosen objectives (the Pareto front), and why a given candidate is or is not on it.
+A constraint-first tool for choosing between neural-network designs under hardware budgets. It removes every candidate that breaks a hard budget (accuracy, latency, resources), then shows which of the rest no other candidate beats on two chosen objectives (the Pareto front), and why a given candidate is or is not on it. It runs as a browser dashboard and as a tested Python engine that the dashboard is checked against.
 
-The repository has two parts:
-
-- a **browser dashboard** (`docs/`) that runs the constraint and Pareto steps on public benchmark data, on my UROP1100 runs, or on a CSV you load;
-- a **Python engine** (`analysis_engine.py`, `recommendation.py`, `parsers.py`) with tests, which the dashboard is checked against, plus a Streamlit front end (`app.py`) for local use.
-
-## Dashboard
-
-Three datasets:
-
-- **NAS-Bench-201 × HW-NAS-Bench:** 15,625 network cells on CIFAR-10 with latency and energy on six devices from [HW-NAS-Bench](https://github.com/RICE-EIC/HW-NAS-Bench) (MIT), and CIFAR-10 test accuracy from the [NASLib](https://github.com/automl/NASLib) copy of NAS-Bench-201. Edge GPU, Raspberry Pi 4, Edge TPU and Pixel 3 values were measured by the HW-NAS-Bench authors; ASIC (Eyeriss) and FPGA (ZC706) values are their estimates. 341 cells have no path to the output and are hidden by default; Edge TPU latency is missing for 4,699 cells.
-- **UROP1100 LUT sweep:** 38 completed runs over packing ratio and pruning sparsity. Slice and pin reductions come from the training script's packing model, not FPGA synthesis.
-- **Your CSV:** pick the numeric columns and whether higher or lower is better; the file is read in the browser and nothing is uploaded or stored. Example: `docs/examples/sample_tradeoff.csv`.
-
-For each dataset the dashboard shows constraint sliders, the Pareto front on the chosen axes, the candidates that dominate a selected one, and how the front on one metric sits on another (for HW-NAS-Bench: whether the best cells on one device are also the best on another). The address bar keeps the view, so a link reproduces it.
-
-Example from the HW-NAS-Bench data: of the 12 cells on the FPGA latency–accuracy front, only 1 is also on the Edge GPU front. This repeats the HW-NAS-Bench finding that the best design depends on the device; FPGA values are estimates.
-
-**Checks.** `data_prep/parity_check.py` runs the dashboard's Pareto function and `analysis_engine.compute_pareto_frontier` on the same inputs (random, constrained, missing-value and tie-heavy subsets, all 15,284 connected cells, and the UROP runs) and requires identical sets. Rebuilding the data from the original files is described in `data_prep/README.md`.
-
-References: Li et al., *HW-NAS-Bench: Hardware-Aware Neural Architecture Search Benchmark*, ICLR 2021. Dong and Yang, *NAS-Bench-201: Extending the Scope of Reproducible Neural Architecture Search*, ICLR 2020.
-
-## Screenshots
-
-Browser dashboard (https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/).
-
-**HW-NAS-Bench, Edge GPU budget, one cell selected.** Accuracy ≥ 86.2% leaves 12,849 cells and 18 on the Edge GPU front; only 4 of those 18 are also on the Raspberry Pi 4 front.
+**Links:** [Dashboard](https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/) · [Data preparation](data_prep/README.md)
 
 ![Dashboard on HW-NAS-Bench](docs/screenshots/dash-hwnas.jpg)
+
+*HW-NAS-Bench, Edge GPU budget, one cell selected. Accuracy ≥ 86.2% leaves 12,849 cells and 18 on the Edge GPU front; only 4 of those 18 are also on the Raspberry Pi 4 front.*
+
+## Highlights
+
+- Filters and compares 15,625 network cells on six devices from public benchmark data, plus 38 of my UROP1100 training runs or any CSV loaded in the browser.
+- Of the 12 cells on the FPGA latency–accuracy front, only 1 is also on the Edge GPU front, which repeats the HW-NAS-Bench finding that the best design depends on the device.
+- The browser's Pareto sets are identical to the Python engine's in seven check cases, up to all 15,284 connected cells.
+- The Python engine has 44 tests, run in CI.
+
+## Credit
+
+- Personal project. I designed the tool, chose and prepared the data, and set up the checks between the browser and the Python engine.
+- External data: [HW-NAS-Bench](https://github.com/RICE-EIC/HW-NAS-Bench) (Li et al., ICLR 2021, MIT) for latency and energy; NAS-Bench-201 (Dong and Yang, ICLR 2020) CIFAR-10 accuracy from the [NASLib](https://github.com/automl/NASLib) copy. The device comparison repeats their finding; it is not a new result.
+
+## Result
+
+| Example (HW-NAS-Bench, CIFAR-10) | Cells left | On the front |
+|---|---|---|
+| Accuracy ≥ 90.0%, Edge GPU latency | 8,677 | 15 |
+| No accuracy cut, FPGA latency | 15,284 | 12 |
+| No accuracy cut, Edge GPU latency | 15,284 | 18 (1 shared with FPGA) |
+| UROP1100 runs, slice reduction vs accuracy | 38 | 17 |
+
+*In the first example, cell #8008 meets the budget but 35 eligible cells beat it without being worse on either metric. FPGA values are the HW-NAS-Bench authors' estimates.*
+
+## Method
+
+![System: data, Python engine, check, browser dashboard](figures/system.svg)
+
+*Solid boxes were built for this project; dashed ones are external.*
+
+- **Data:** `data_prep/build_site_data.py` merges the benchmark files and the UROP logs into one row per candidate and writes the dashboard's data files ([details](data_prep/README.md)). Edge GPU, Raspberry Pi 4, Edge TPU and Pixel 3 values were measured by the HW-NAS-Bench authors; ASIC (Eyeriss) and FPGA (ZC706) values are their estimates.
+- **Engine:** reads CSV tables, JSON experiment logs and RTL simulation CSVs into one schema (`parsers.py`), filters by constraints while keeping the reason each candidate failed, and finds the Pareto front over any objectives, flagging missing values and keeping ties (`analysis_engine.py`). `recommendation.py` adds recommendation modes and a weight sweep, available only in the Streamlit app.
+- **Dashboard:** the same filter and Pareto steps in JavaScript (`docs/`), with device and budget controls, the candidates that dominate a selected one, and the view kept in the address bar. A loaded CSV stays in the browser.
+- **Check:** `data_prep/parity_check.py` runs the dashboard's Pareto function and `analysis_engine.compute_pareto_frontier` on the same inputs (random, constrained, missing-value and tie-heavy subsets, all 15,284 connected cells, the UROP runs) and requires identical sets.
+
+## Screenshots
 
 **UROP1100 sweep.** 38 completed runs, 17 on the slice-reduction / accuracy front.
 
 ![Dashboard on the UROP1100 sweep](docs/screenshots/dash-urop.jpg)
 
-**Your CSV.** The bundled sample file loaded in the browser.
+A loaded CSV: [screenshot](docs/screenshots/dash-csv-result.jpg). Streamlit app on the bundled sample data: `results/`.
 
-![Dashboard with an uploaded CSV](docs/screenshots/dash-csv-result.jpg)
-
-Screenshots of the local Streamlit app (`streamlit run app.py`) on the bundled sample data are in `results/`.
-
-## Python engine
-
-The engine works on a table of candidates and runs in four steps:
-
-1. **Read and normalise** CSV trade-off tables, JSON experiment logs and RTL simulation CSVs into one candidate schema (`parsers.py`). `pack_ratio` (a run setting, 0 = no packing) and `packing_efficiency` (successful packs / attempted packs) are separate columns.
-2. **Filter by constraints**, keeping the reason each rejected candidate failed.
-3. **Find the Pareto front** over any set of objectives. Candidates missing an objective value are left out of the front and flagged; ties are kept; ordering is deterministic.
-4. **Recommend** a feasible candidate by accuracy, latency, efficiency or a weighted balance, with a written trade-off, and sweep one weight to show where the recommendation changes (`recommendation.py`, `analysis_engine.py`).
-
-The recommendation modes and the weight sweep are available only in the Streamlit app, not in the dashboard.
-
-Tests (`tests/`, 44 cases, run in CI) cover missing values in the Pareto step, ties, baseline detection, empty feasible sets, the balanced weights and an app smoke test. The bundled `sample_data/` is synthetic and only exercises the pipeline. Screenshots of the Streamlit app on that data are in `results/`.
-
-## Project Structure
-
-```text
-docs/                   # browser dashboard (GitHub Pages): dashboard.js, data/, examples/, screenshots/
-data_prep/              # build dashboard data, browser/Python parity check, copy to the portfolio site
-analysis_engine.py      # constraints, Pareto, scoring, weight sweep
-recommendation.py       # recommendation modes and explanations
-parsers.py              # input detection and normalisation
-app.py                  # Streamlit front end (local)
-sample_data/            # synthetic sample inputs
-tests/                  # pytest
-results/                # Streamlit app screenshots
-.github/workflows/      # CI running pytest
-```
-
-## Run locally
+## Run
 
 ```bash
 pip install -r requirements.txt
@@ -80,6 +61,33 @@ streamlit run app.py
 # tests
 pip install -r requirements-dev.txt
 python -m pytest
+
+# browser vs Python engine (needs node and the site repository)
+python data_prep/parity_check.py <path to jkhlim125.github.io>
 ```
 
 The dashboard is static: open `docs/index.html`, or serve `docs/` with any web server (needed for the "Try the example file" button).
+
+## Layout
+
+```text
+docs/                   browser dashboard (GitHub Pages): dashboard.js, data/, examples/, screenshots/
+data_prep/              build dashboard data, browser/Python parity check, copy to the portfolio site
+analysis_engine.py      constraints, Pareto, scoring, weight sweep
+recommendation.py       recommendation modes and explanations
+parsers.py              input detection and normalisation
+app.py                  Streamlit front end (local)
+figures/                system diagram and the script that draws it
+sample_data/            synthetic sample inputs
+tests/                  pytest
+results/                Streamlit app screenshots
+.github/workflows/      CI running pytest
+```
+
+## Limits
+
+- Hardware values are HW-NAS-Bench's: measured on four devices, estimated for ASIC and FPGA. None were measured here.
+- CIFAR-10 accuracy appears to be one training run per cell, within about 0.1 percentage points of the paper's multi-seed means.
+- Edge TPU latency is missing for 4,699 cells; the 341 cells with no path to the output score 10% and are hidden by default.
+- UROP slice and pin reductions come from the training script's packing model, not FPGA synthesis.
+- `sample_data/` is synthetic and only exercises the pipeline. The tool has not been used for a real design decision.
