@@ -35,7 +35,7 @@ A constraint-first tool for choosing between neural-network designs under hardwa
 
 ## Method
 
-![System: data, Python engine, check, browser dashboard](figures/system.svg)
+![System: data, preparation, Python engine and browser dashboard, check](figures/system.svg)
 
 *Solid boxes were built for this project; dashed ones are external.*
 
