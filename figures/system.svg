@@ -1,49 +1,49 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 318" width="1000" height="318" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
 <rect width="100%" height="100%" fill="#ffffff"/>
-<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#5b616b"/></marker></defs>
-<text x="28" y="26" font-size="12" font-weight="700" letter-spacing="1.2" fill="#5b616b">DATA</text>
-<text x="280" y="26" font-size="12" font-weight="700" letter-spacing="1.2" fill="#5b616b">PREPARE</text>
-<text x="532" y="26" font-size="12" font-weight="700" letter-spacing="1.2" fill="#5b616b">FILTER AND PARETO, TWICE</text>
-<text x="784" y="26" font-size="12" font-weight="700" letter-spacing="1.2" fill="#5b616b">CHECK</text>
-<rect x="28" y="46" width="196" height="58" rx="4" fill="#ffffff" stroke="#9aa0a8" stroke-width="1.5" stroke-dasharray="5 4"/>
-<text x="40" y="70" font-size="14.5" font-weight="700" fill="#1f2329">HW-NAS-Bench</text>
-<text x="40" y="90" font-size="12" fill="#5b616b">latency, energy on 6 devices</text>
-<rect x="28" y="128" width="196" height="58" rx="4" fill="#ffffff" stroke="#9aa0a8" stroke-width="1.5" stroke-dasharray="5 4"/>
-<text x="40" y="152" font-size="14.5" font-weight="700" fill="#1f2329">NAS-Bench-201</text>
-<text x="40" y="172" font-size="12" fill="#5b616b">CIFAR-10 accuracy (NASLib)</text>
-<rect x="28" y="210" width="196" height="58" rx="4" fill="#ffffff" stroke="#1f2329" stroke-width="1.5"/>
-<text x="40" y="234" font-size="14.5" font-weight="700" fill="#1f2329">UROP1100 runs</text>
-<text x="40" y="254" font-size="12" fill="#5b616b">38 completed LUT runs</text>
-<rect x="280" y="128" width="196" height="58" rx="4" fill="#ffffff" stroke="#1f2329" stroke-width="1.5"/>
-<text x="292" y="152" font-size="14.5" font-weight="700" fill="#1f2329">Data preparation</text>
-<text x="292" y="172" font-size="12" fill="#5b616b">one row per candidate</text>
-<rect x="532" y="46" width="196" height="58" rx="4" fill="#ffffff" stroke="#1f2329" stroke-width="1.5"/>
-<text x="544" y="70" font-size="14.5" font-weight="700" fill="#1f2329">Python engine</text>
-<text x="544" y="90" font-size="12" fill="#5b616b">44 tests in CI</text>
-<rect x="532" y="210" width="196" height="58" rx="4" fill="#ffffff" stroke="#1f2329" stroke-width="1.5"/>
-<text x="544" y="234" font-size="14.5" font-weight="700" fill="#1f2329">Browser dashboard</text>
-<text x="544" y="254" font-size="12" fill="#5b616b">same steps in JavaScript</text>
-<rect x="784" y="128" width="196" height="58" rx="4" fill="#ffffff" stroke="#1f2329" stroke-width="1.5"/>
-<text x="796" y="152" font-size="14.5" font-weight="700" fill="#1f2329">parity_check.py</text>
-<text x="796" y="172" font-size="12" fill="#5b616b">same inputs through both</text>
-<rect x="784" y="210" width="196" height="58" rx="4" fill="#ffffff" stroke="#1f2329" stroke-width="1.5"/>
-<text x="796" y="234" font-size="14.5" font-weight="700" fill="#1f2329">Identical fronts</text>
-<text x="796" y="254" font-size="12" fill="#5b616b">7 cases, up to 15,284 cells</text>
-<line x1="224" y1="75.0" x2="252.0" y2="75.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="224" y1="157.0" x2="252.0" y2="157.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="224" y1="239.0" x2="252.0" y2="239.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="252.0" y1="75.0" x2="252.0" y2="239.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="252.0" y1="157.0" x2="278" y2="157.0" stroke="#5b616b" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
-<line x1="476" y1="157.0" x2="504.0" y2="157.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="504.0" y1="75.0" x2="504.0" y2="239.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="504.0" y1="75.0" x2="530" y2="75.0" stroke="#5b616b" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
-<line x1="504.0" y1="239.0" x2="530" y2="239.0" stroke="#5b616b" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
-<text x="482" y="151.0" font-size="11.5" fill="#5b616b">site data</text>
-<line x1="728" y1="75.0" x2="756.0" y2="75.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="728" y1="239.0" x2="756.0" y2="239.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="756.0" y1="75.0" x2="756.0" y2="239.0" stroke="#5b616b" stroke-width="1.4" fill="none"/>
-<line x1="756.0" y1="157.0" x2="782" y2="157.0" stroke="#5b616b" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
-<line x1="882.0" y1="186" x2="882.0" y2="208" stroke="#5b616b" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
-<rect x="20" y="294" width="26" height="14" rx="2" fill="#fff" stroke="#1f2329" stroke-width="1.5"/><text x="54" y="306" font-size="12" fill="#5b616b">built in this project</text>
-<rect x="210" y="294" width="26" height="14" rx="2" fill="#fff" stroke="#9aa0a8" stroke-width="1.5" stroke-dasharray="5 4"/><text x="244" y="306" font-size="12" fill="#5b616b">external: public benchmark data</text>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#666666"/></marker></defs>
+<text x="28" y="26" font-size="12" font-weight="700" letter-spacing="1.2" fill="#666666">DATA</text>
+<text x="280" y="26" font-size="12" font-weight="700" letter-spacing="1.2" fill="#666666">PREPARE</text>
+<text x="532" y="26" font-size="12" font-weight="700" letter-spacing="1.2" fill="#666666">FILTER AND PARETO, TWICE</text>
+<text x="784" y="26" font-size="12" font-weight="700" letter-spacing="1.2" fill="#666666">CHECK</text>
+<rect x="28" y="46" width="196" height="58" rx="4" fill="#ffffff" stroke="#9a9a9a" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="40" y="70" font-size="14.5" font-weight="700" fill="#0c0d12">HW-NAS-Bench</text>
+<text x="40" y="90" font-size="12" fill="#666666">latency, energy on 6 devices</text>
+<rect x="28" y="128" width="196" height="58" rx="4" fill="#ffffff" stroke="#9a9a9a" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="40" y="152" font-size="14.5" font-weight="700" fill="#0c0d12">NAS-Bench-201</text>
+<text x="40" y="172" font-size="12" fill="#666666">CIFAR-10 accuracy (NASLib)</text>
+<rect x="28" y="210" width="196" height="58" rx="4" fill="#ffffff" stroke="#0c0d12" stroke-width="1.5"/>
+<text x="40" y="234" font-size="14.5" font-weight="700" fill="#0c0d12">UROP1100 runs</text>
+<text x="40" y="254" font-size="12" fill="#666666">38 completed LUT runs</text>
+<rect x="280" y="128" width="196" height="58" rx="4" fill="#ffffff" stroke="#0c0d12" stroke-width="1.5"/>
+<text x="292" y="152" font-size="14.5" font-weight="700" fill="#0c0d12">Data preparation</text>
+<text x="292" y="172" font-size="12" fill="#666666">one row per candidate</text>
+<rect x="532" y="46" width="196" height="58" rx="4" fill="#ffffff" stroke="#0c0d12" stroke-width="1.5"/>
+<text x="544" y="70" font-size="14.5" font-weight="700" fill="#0c0d12">Python engine</text>
+<text x="544" y="90" font-size="12" fill="#666666">44 tests in CI</text>
+<rect x="532" y="210" width="196" height="58" rx="4" fill="#ffffff" stroke="#0c0d12" stroke-width="1.5"/>
+<text x="544" y="234" font-size="14.5" font-weight="700" fill="#0c0d12">Browser dashboard</text>
+<text x="544" y="254" font-size="12" fill="#666666">same steps in JavaScript</text>
+<rect x="784" y="128" width="196" height="58" rx="4" fill="#ffffff" stroke="#0c0d12" stroke-width="1.5"/>
+<text x="796" y="152" font-size="14.5" font-weight="700" fill="#0c0d12">parity_check.py</text>
+<text x="796" y="172" font-size="12" fill="#666666">same inputs through both</text>
+<rect x="784" y="210" width="196" height="58" rx="4" fill="#ffffff" stroke="#0c0d12" stroke-width="1.5"/>
+<text x="796" y="234" font-size="14.5" font-weight="700" fill="#0c0d12">Identical fronts</text>
+<text x="796" y="254" font-size="12" fill="#666666">7 cases, up to 15,284 cells</text>
+<line x1="224" y1="75.0" x2="252.0" y2="75.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="224" y1="157.0" x2="252.0" y2="157.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="224" y1="239.0" x2="252.0" y2="239.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="252.0" y1="75.0" x2="252.0" y2="239.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="252.0" y1="157.0" x2="278" y2="157.0" stroke="#666666" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<line x1="476" y1="157.0" x2="504.0" y2="157.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="504.0" y1="75.0" x2="504.0" y2="239.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="504.0" y1="75.0" x2="530" y2="75.0" stroke="#666666" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<line x1="504.0" y1="239.0" x2="530" y2="239.0" stroke="#666666" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<text x="482" y="151.0" font-size="11.5" fill="#666666">site data</text>
+<line x1="728" y1="75.0" x2="756.0" y2="75.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="728" y1="239.0" x2="756.0" y2="239.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="756.0" y1="75.0" x2="756.0" y2="239.0" stroke="#666666" stroke-width="1.4" fill="none"/>
+<line x1="756.0" y1="157.0" x2="782" y2="157.0" stroke="#666666" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<line x1="882.0" y1="186" x2="882.0" y2="208" stroke="#666666" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<rect x="20" y="294" width="26" height="14" rx="2" fill="#fff" stroke="#0c0d12" stroke-width="1.5"/><text x="54" y="306" font-size="12" fill="#666666">built in this project</text>
+<rect x="210" y="294" width="26" height="14" rx="2" fill="#fff" stroke="#9a9a9a" stroke-width="1.5" stroke-dasharray="5 4"/><text x="244" y="306" font-size="12" fill="#666666">external: public benchmark data</text>
 </svg>
