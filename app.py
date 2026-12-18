@@ -31,7 +31,7 @@ from recommendation import (
 )
 
 
-APP_TITLE = "Hardware Decision Analytics Tool"
+APP_TITLE = "Hardware-Aware Pareto Dashboard"
 SAMPLE_DIR = Path(__file__).resolve().parent / "sample_data"
 
 

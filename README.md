@@ -1,14 +1,14 @@
-# Hardware Decision Analytics Tool
+# Hardware-Aware Pareto Dashboard
 
 **Portfolio page:** https://jkhlim125.github.io/project-tool.html
 
-A constraint-first tool for choosing between neural-network designs under hardware budgets. It removes every candidate that breaks a hard budget (accuracy, latency, resources), then shows which of the rest no other candidate beats on two chosen objectives (the Pareto front), and why a given candidate is or is not on it. It runs as a browser dashboard and as a tested Python engine that the dashboard is checked against.
+A Pareto dashboard for hardware-aware model choice on HW-NAS-Bench, my UROP1100 runs and your own CSV. It removes every candidate that breaks a hard budget (accuracy, latency, resources), then shows which of the rest no other candidate beats on two chosen objectives (the Pareto front), and why a given candidate is or is not on it. It runs as a browser dashboard and as a tested Python engine that the dashboard is checked against.
 
-**Links:** [Dashboard](https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/) · [Data preparation](data_prep/README.md)
+**Links:** [Dashboard](https://jkhlim125.github.io/Hardware-Aware-Pareto-Dashboard/) · [Data preparation](data_prep/README.md)
 
 ![Dashboard on HW-NAS-Bench](docs/screenshots/dash-hwnas.jpg)
 
-*HW-NAS-Bench, Edge GPU budget, one cell selected. Accuracy ≥ 86.2% leaves 12,849 cells and 18 on the Edge GPU front; only 4 of those 18 are also on the Raspberry Pi 4 front.*
+*HW-NAS-Bench, Edge GPU budget, one cell selected. The accuracy cut shown as 86.2% (86.22% exactly) leaves 12,849 cells and 18 on the Edge GPU front; only 4 of those 18 are also on the Raspberry Pi 4 front.*
 
 ## Highlights
 

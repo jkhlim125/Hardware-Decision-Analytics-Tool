@@ -10,4 +10,4 @@ TIMEOUT = 90
 def test_default_sample_runs_without_exception():
     at = AppTest.from_file(APP_PATH, default_timeout=TIMEOUT).run()
     assert not at.exception
-    assert at.title[0].value == "Hardware Decision Analytics Tool"
+    assert at.title[0].value == "Hardware-Aware Pareto Dashboard"

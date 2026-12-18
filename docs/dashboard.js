@@ -442,7 +442,7 @@
   if (!root || !HW || !UR) return;
   // The "Your CSV" tab exists only where the page opts in; the portfolio embed gets a link instead.
   const UPLOAD = root.dataset.upload === 'on' && !!window.DASH_UPLOAD;
-  const FULL_URL = 'https://jkhlim125.github.io/Hardware-Decision-Analytics-Tool/';
+  const FULL_URL = 'https://jkhlim125.github.io/Hardware-Aware-Pareto-Dashboard/';
 
   const OP_SHORT = ['none', 'skip', '1×1', '3×3', 'pool'];
 
